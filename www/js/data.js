@@ -170,9 +170,11 @@ function normalizeSettings(input = {}) {
 }
 
 const byStore = (a, b) => (b.favorite - a.favorite) || (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0);
+// 終了時刻がまだない記録（打っている途中）は、開始時刻で並べる
+const sortTime = (t) => t.time || t.detail?.startTime || '';
 const byNewest = (a, b) =>
   (a.date !== b.date ? (a.date < b.date ? 1 : -1) : 0)
-  || (a.time !== b.time ? (a.time < b.time ? 1 : -1) : 0)
+  || (sortTime(a) !== sortTime(b) ? (sortTime(a) < sortTime(b) ? 1 : -1) : 0)
   || (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
 
 export function createDataService(adapter) {
