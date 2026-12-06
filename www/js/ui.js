@@ -372,8 +372,10 @@ export function recordView(vm, draft) {
         <summary>詳しく入力（日付・時給・期待値・機種・現金など）</summary>
         <div class="field"><label class="field-label" for="rec-date">日付</label><input id="rec-date" name="date" type="date" value="${v('date')}" required></div>
         <div class="grid2">
-          <div class="field"><label class="field-label" for="rec-start-time">開始時刻</label><input id="rec-start-time" name="startTime" type="time" value="${v('startTime')}"></div>
-          <div class="field"><label class="field-label" for="rec-time">終了時刻</label><input id="rec-time" name="time" type="time" value="${v('time')}"></div>
+          <div class="field"><label class="field-label" for="rec-start-time">開始時刻</label><input id="rec-start-time" name="startTime" type="time" value="${v('startTime')}">
+            <button type="button" class="now-btn" data-action="time-now" data-target="rec-start-time" aria-label="今の時刻を開始に入れる" data-testid="start-now">今の時刻</button></div>
+          <div class="field"><label class="field-label" for="rec-time">終了時刻</label><input id="rec-time" name="time" type="time" value="${v('time')}">
+            <button type="button" class="now-btn" data-action="time-now" data-target="rec-time" aria-label="今の時刻を終了に入れる" data-testid="end-now">今の時刻</button></div>
         </div>
         ${draft.high !== '' && draft.high != null ? `<div class="carry" data-testid="carry-high">実戦カウンターの推定：設定4以上の可能性 <strong>${esc(draft.high)}%</strong><button type="button" class="link-btn" data-action="clear-high">外す</button></div>` : ''}
         <div class="field"><label class="field-label" for="rec-ev">期待値（円）</label>
