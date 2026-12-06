@@ -24,11 +24,11 @@ test('残高で入力：保存後の残高を入れると増減が自動で計�
   await expect(totalMedals(page)).toHaveText('3,900枚');
 });
 
-test('残高が空のままでは保存できない', async ({ page }) => {
+test('残高が空のままでも保存できる（増減 0 枚）', async ({ page }) => {
   await openApp(page, { data: { stores: [A] }, hash: '#/record' });
   await page.getByRole('button', { name: '残高で入力' }).click();
   await page.getByTestId('save').click();
-  await expect(page.locator('#toast')).toContainText('保存後の貯メダル残高を入力してください');
+  await expect(page.locator('#toast')).toContainText('保存しました');
 });
 
 test('小役カウンター → 記録：数え始めた時刻・G数・機種・推定した設定が入り、診断に推定別の成績が出る', async ({ page }) => {

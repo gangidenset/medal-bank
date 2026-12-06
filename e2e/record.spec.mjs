@@ -95,11 +95,12 @@ test('詳しく入力：日付・機種・台番号・現金投資（差枚は�
   await expect(page.getByTestId('month-profit')).toHaveText('+16,818円');
 });
 
-test('枚数が空のままでは保存できない', async ({ page }) => {
+test('枚数が空のままでも保存できる', async ({ page }) => {
   await openApp(page, { data: { stores: [A] }, hash: '#/record' });
   await page.getByTestId('save').click();
-  await expect(page.locator('#toast')).toContainText('増減枚数を入力してください');
-  await expect(page).toHaveURL(/#\/record$/);
+  await expect(page.locator('#toast')).toContainText('保存しました');
+  const [t] = await stored(page, 'transactions');
+  expect(t).toMatchObject({ medals: 0, cash: 0 });
 });
 
 test('時給換算と期待値：入力中に時給を表示し、履歴に稼働の成績を出す', async ({ page }) => {
