@@ -264,8 +264,9 @@ export function balanceBefore(vm, draft) {
  * 「残高で入力」のときは、保存後の残高 − 今の残高 が増減枚数になる。
  */
 export function draftValues(draft, before = 0) {
-  const medals = draft.inputMode === 'balance'
-    ? (draft.balanceAfter === '' || draft.balanceAfter == null ? 0 : Math.trunc(Number(draft.balanceAfter)) - before)
+  // 残高が空のときは増減の値を使う（新規なら 0 枚、編集なら今の記録の枚数のまま）
+  const medals = draft.inputMode === 'balance' && draft.balanceAfter !== '' && draft.balanceAfter != null
+    ? Math.trunc(Number(draft.balanceAfter)) - before
     : applySign(draft.type, draft.medals);
   const payout = Math.trunc(Number(draft.payout) || 0);
   const investment = Math.trunc(Number(draft.investment) || 0);
@@ -328,7 +329,7 @@ export function recordView(vm, draft) {
       <div class="field">
         <label class="field-label" for="rec-balance">保存後の貯メダル残高（レシート・台の表示）</label>
         <div class="amount-row">
-          <input id="rec-balance" class="amount-input" name="balanceAfter" type="number" inputmode="numeric" min="0" step="1" placeholder="${balanceBefore(vm, draft)}" value="${v('balanceAfter')}">
+          <input id="rec-balance" class="amount-input" name="balanceAfter" type="number" inputmode="numeric" min="0" step="1" placeholder="${balanceBefore(vm, draft) + applySign(draft.type, draft.medals)}" value="${v('balanceAfter')}">
           <span class="unit">枚</span>
           <button type="button" class="calc-btn" data-action="calc-open" data-target="balanceAfter" aria-label="電卓で計算" data-testid="calc-open-balanceAfter">🧮</button>
         </div>
