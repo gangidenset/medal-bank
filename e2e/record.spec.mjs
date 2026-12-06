@@ -128,5 +128,7 @@ test('時給換算と期待値：入力中に時給を表示し、履歴に稼�
   // 「詳しく入力」を開いた状態は次の記録でも続く
   await nav(page, '記録');
   await expect(page.locator('details.more')).toHaveAttribute('open', '');
-  await expect(page.getByLabel('開始時刻')).toHaveValue('');
+  // 新しい記録では開始時刻が今の時刻、終了時刻は空になる
+  await expect(page.getByLabel('開始時刻')).toHaveValue('21:00');
+  await expect(page.getByLabel('終了時刻')).toHaveValue('');
 });

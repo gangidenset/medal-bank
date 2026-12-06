@@ -95,7 +95,9 @@ test('打つ前に開始時刻・台番号だけ保存し、打ち終わった�
   await openApp(page, { data: { stores: [A] }, hash: '#/record', now: new Date('2026-10-20T15:00:00+09:00') });
   await page.getByRole('button', { name: '残高で入力' }).click();
   await page.locator('details.more summary').click();
-  await page.getByLabel('開始時刻').fill('15:00');
+  // 1回目：開始時刻は今の時刻が入り、終了時刻は空
+  await expect(page.getByLabel('開始時刻')).toHaveValue('15:00');
+  await expect(page.getByLabel('終了時刻')).toHaveValue('');
   await page.getByLabel('台番号').fill('290');
   await page.getByTestId('save').click();
   await expect(page.locator('#toast')).toContainText('途中まで保存しました');
@@ -114,6 +116,13 @@ test('打つ前に開始時刻・台番号だけ保存し、打ち終わった�
   await page.getByTestId('save').click();
   [t] = await stored(page, 'transactions');
   expect(t).toMatchObject({ medals: 1200, time: '19:30', machineNumber: '290', detail: { startTime: '15:00', minutes: 270 } });
+
+  // 3回目以降：終了時刻が入っているので、開き直しても時刻は変わらない
+  await page.clock.setFixedTime(new Date('2026-10-20T22:00:00+09:00'));
+  await page.goto('/#/history');
+  await page.getByTestId('tx-card').click();
+  await expect(page.getByLabel('開始時刻')).toHaveValue('15:00');
+  await expect(page.getByLabel('終了時刻')).toHaveValue('19:30');
 });
 
 test('記録の編集を残高で入力に切り替えても、残高が空なら枚数は変わらない', async ({ page }) => {
@@ -128,7 +137,7 @@ test('記録の編集を残高で入力に切り替えても、残高が空な�
 test('「今の時刻」ボタンで開始時刻・終了時刻を今の時刻にできる', async ({ page }) => {
   await openApp(page, { data: { stores: [A] }, hash: '#/record', now: new Date('2026-10-20T15:05:00+09:00') });
   await page.locator('details.more summary').click();
-  await page.getByLabel('終了時刻').fill('');
+  await page.getByLabel('開始時刻').fill('');
   await page.getByRole('button', { name: '今の時刻を開始に入れる' }).click();
   await expect(page.getByLabel('開始時刻')).toHaveValue('15:05');
   await page.clock.setFixedTime(new Date('2026-10-20T18:35:00+09:00'));

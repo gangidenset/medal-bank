@@ -115,7 +115,8 @@ function newDraft() {
   preferStoreId = null;
   const d = {
     editId: null, storeId, medals: '', type: 'play', payout: '', investment: '',
-    date: dateStr(now), time: timeStr(now), startTime: '', expectedValue: '', machine: '', machineNumber: '', memo: '',
+    // 1回目（新しく記録を開いたとき）は開始時刻を今の時刻にし、終了時刻は空けておく
+    date: dateStr(now), time: '', startTime: timeStr(now), expectedValue: '', machine: '', machineNumber: '', memo: '',
     machineType: '', games: '', high: '',
     inputMode: data.settings.recordInputMode, balanceAfter: '',
     detailOpen: data.settings.recordDetailOpen, startMedals: '', endMedals: '',
@@ -134,8 +135,9 @@ function draftFromTx(t) {
   const s = (v) => (v == null ? '' : String(v));
   const payout = d.payout ?? (t.cash > 0 ? t.cash : null);
   const investment = d.investment ?? (t.cash < 0 ? -t.cash : null);
-  // 枚数も現金もまだない記録（打つ前に開始時刻・台番だけ保存したもの）は、続きを入れる今の時刻を終了時刻にする
-  const unfinished = !t.medals && !t.cash && payout == null && investment == null;
+  // 2回目（開始時刻だけ入っていて終了時刻がない記録を開いたとき）は、終了時刻を今の時刻にする。
+  // 3回目以降は終了時刻が入っているので何もしない
+  const unfinished = Boolean(d.startTime) && !t.time;
   return {
     editId: t.id, storeId: t.storeId, medals: String(t.medals), type: t.type,
     payout: s(payout), investment: s(investment), date: t.date, time: unfinished ? timeStr(new Date()) : t.time,
@@ -638,7 +640,8 @@ const actions = {
       machine: machine?.name ?? '',
       machineType: machine ? 'a' : '',
       games: judgeState.games,
-      startTime: judgeState.startTime || '',
+      // 打ち終わってから記録するので、終了時刻は今の時刻
+      startTime: judgeState.startTime || '', time: timeStr(new Date()),
       high: judgeState.result?.posterior ? String(Math.round(judgeState.result.high * 100)) : '',
       memo: `${bb}・${rb}${judgeState.countSmall && (judgeState.grape || judgeState.cherry) ? `・ブドウ ${judgeState.grape}・チェリー ${judgeState.cherry}` : ''}`,
       detailOpen: true,

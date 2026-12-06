@@ -154,3 +154,12 @@ test('店舗の再プレイ上限・手数料、記録の推定（設定4以上�
 });
 
 function expect(actual, expected) { assert.equal(actual, expected); }
+
+test('終了時刻がまだない記録は、開始時刻で新しい順に並ぶ', async () => {
+  const { data } = await setup();
+  const s = await data.addStore({ name: 'A', lendingRate: 50, exchangeRate: 50, initialMedals: 0 });
+  await data.addTransaction({ storeId: s.id, date: '2026-10-20', time: '12:00', medals: 100 });
+  await data.addTransaction({ storeId: s.id, date: '2026-10-20', time: '', medals: 0, detail: { startTime: '15:00' } });
+  await data.addTransaction({ storeId: s.id, date: '2026-10-20', time: '10:00', medals: 200 });
+  assert.deepEqual(data.transactions.map((t) => t.medals), [0, 100, 200]);
+});
