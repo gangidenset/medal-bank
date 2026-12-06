@@ -134,14 +134,16 @@ function draftFromTx(t) {
   const s = (v) => (v == null ? '' : String(v));
   const payout = d.payout ?? (t.cash > 0 ? t.cash : null);
   const investment = d.investment ?? (t.cash < 0 ? -t.cash : null);
+  // 枚数も現金もまだない記録（打つ前に開始時刻・台番だけ保存したもの）は、続きを入れる今の時刻を終了時刻にする
+  const unfinished = !t.medals && !t.cash && payout == null && investment == null;
   return {
     editId: t.id, storeId: t.storeId, medals: String(t.medals), type: t.type,
-    payout: s(payout), investment: s(investment), date: t.date, time: t.time,
+    payout: s(payout), investment: s(investment), date: t.date, time: unfinished ? timeStr(new Date()) : t.time,
     startTime: d.startTime ?? '', expectedValue: s(d.expectedValue),
     machine: t.machine, machineNumber: t.machineNumber, memo: t.memo,
     machineType: t.machineType ?? '', games: s(d.games), high: s(d.high),
-    inputMode: 'diff', balanceAfter: '',
-    detailOpen: t.type !== 'exchange' && Boolean(t.machine || t.machineNumber || t.memo || t.cash || d.startMedals != null || d.startTime || d.expectedValue != null || d.games != null),
+    inputMode: data.settings.recordInputMode, balanceAfter: '',
+    detailOpen: unfinished || t.type !== 'exchange' && Boolean(t.machine || t.machineNumber || t.memo || t.cash || d.startMedals != null || d.startTime || d.expectedValue != null || d.games != null),
     // 以前の版の「開始時・終了時の貯メダル」は入力欄をなくしたが、編集しても値は残す
     startMedals: s(d.startMedals), endMedals: s(d.endMedals),
   };
@@ -822,7 +824,7 @@ async function saveRecord() {
     investment: n('investment'),
     payout: n('payout'),
     expectedValue: n('expectedValue'),
-    startTime: minutes ? draft.startTime : null,
+    startTime: draft.startTime || null,
     minutes,
     games: n('games'),
     high: n('high'),
@@ -841,7 +843,10 @@ async function saveRecord() {
   const rec = await data.addTransaction(input);
   const store = data.store(rec.storeId);
   const what = rec.medals ? `${ui.signed(rec.medals)}枚` : `${ui.signed(rec.cash)}円`;
-  toast(`保存しました：${store.name} ${what}${rec.type !== 'play' ? `（${typeLabel(rec.type)}）` : ''}`, {
+  const message = !rec.medals && !rec.cash
+    ? `途中まで保存しました：${store.name}。打ち終わったら履歴から開いて、枚数・残高を入れてください`
+    : `保存しました：${store.name} ${what}${rec.type !== 'play' ? `（${typeLabel(rec.type)}）` : ''}`;
+  toast(message, {
     actionLabel: '元に戻す',
     onAction: async () => {
       await data.deleteTransaction(rec.id);

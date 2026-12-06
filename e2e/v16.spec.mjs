@@ -90,3 +90,37 @@ test('遊びすぎ防止：月の負けの上限に達するとホームでお�
   await expect(page.getByTestId('verdict-label')).toHaveText('ヤメ推奨');
   await expect(page.getByTestId('verdict')).toContainText('月の上限');
 });
+
+test('打つ前に開始時刻・台番号だけ保存し、打ち終わったら履歴から残高を入れる', async ({ page }) => {
+  await openApp(page, { data: { stores: [A] }, hash: '#/record', now: new Date('2026-10-20T15:00:00+09:00') });
+  await page.getByRole('button', { name: '残高で入力' }).click();
+  await page.locator('details.more summary').click();
+  await page.getByLabel('開始時刻').fill('15:00');
+  await page.getByLabel('台番号').fill('290');
+  await page.getByTestId('save').click();
+  await expect(page.locator('#toast')).toContainText('途中まで保存しました');
+  let [t] = await stored(page, 'transactions');
+  expect(t).toMatchObject({ medals: 0, cash: 0, machineNumber: '290', detail: { startTime: '15:00' } });
+
+  // 打ち終わったら履歴から開く：残高で入力のまま、終了時刻は今の時刻になる
+  await page.clock.setFixedTime(new Date('2026-10-20T19:30:00+09:00'));
+  await page.goto('/#/history');
+  await page.getByTestId('tx-card').click();
+  await expect(page.getByRole('button', { name: '残高で入力' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('終了時刻')).toHaveValue('19:30');
+  await expect(page.getByLabel('台番号')).toHaveValue('290');
+  await page.getByLabel('保存後の貯メダル残高（レシート・台の表示）').fill('4200');
+  await expect(page.getByTestId('preview-diff')).toHaveText('+1,200枚');
+  await page.getByTestId('save').click();
+  [t] = await stored(page, 'transactions');
+  expect(t).toMatchObject({ medals: 1200, time: '19:30', machineNumber: '290', detail: { startTime: '15:00', minutes: 270 } });
+});
+
+test('記録の編集を残高で入力に切り替えても、残高が空なら枚数は変わらない', async ({ page }) => {
+  await openApp(page, { data: { stores: [A], transactions: [tx('t1', '2026-10-20', 'a', 500)] }, hash: '#/record/t1' });
+  await page.getByRole('button', { name: '残高で入力' }).click();
+  await expect(page.getByLabel('保存後の貯メダル残高（レシート・台の表示）')).toHaveAttribute('placeholder', '3500');
+  await page.getByTestId('save').click();
+  const [t] = await stored(page, 'transactions');
+  expect(t.medals).toBe(500);
+});
