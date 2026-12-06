@@ -525,6 +525,13 @@ const actions = {
     document.getElementById(draft.inputMode === 'balance' ? 'rec-balance' : 'rec-medals')?.focus();
   },
   'clear-high': () => { draft.high = ''; rerenderRecord(); },
+  // 開始時刻・終了時刻を今の時刻にする（入力欄に入れて、時給などのプレビューも更新する）
+  'time-now': (el) => {
+    const input = document.getElementById(el.dataset.target);
+    if (!input) return;
+    input.value = timeStr(new Date());
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  },
   'app-reload': () => location.reload(),
   count: (el) => {
     const k = el.dataset.key;
