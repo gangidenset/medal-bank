@@ -30,7 +30,6 @@ test('入力チェック', async () => {
   const s = await data.addStore({ name: 'A' });
   await assert.rejects(data.addTransaction({ storeId: s.id, date: '2026-02-30', medals: 1 }), /日付/);
   await assert.rejects(data.addTransaction({ storeId: 'x', date: '2026-10-01', medals: 1 }), /店舗/);
-  await assert.rejects(data.addTransaction({ storeId: s.id, date: '2026-10-01', medals: 0 }), /枚数/);
   const t = await data.addTransaction({ storeId: s.id, date: '2026-10-01', type: 'exchange', medals: 1100, cash: 20000 });
   assert.equal(t.medals, -1100);
 });

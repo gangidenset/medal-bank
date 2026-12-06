@@ -813,9 +813,6 @@ async function onChange(e) {
 }
 
 async function saveRecord() {
-  if (draft.inputMode === 'balance' && draft.balanceAfter === '' && !draft.investment && !draft.payout) {
-    throw new ValidationError('保存後の貯メダル残高を入力してください');
-  }
   const { medals, cash } = ui.draftValues(draft, ui.balanceBefore(buildVM(), draft));
   const n = (k) => (draft[k] === '' || draft[k] == null ? null : Number(draft[k]));
   const minutes = playMinutes(draft.startTime, draft.time);

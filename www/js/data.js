@@ -98,7 +98,6 @@ export function normalizeTransaction(input, prev = null, storeIds = null) {
   const cash = int(pick('cash', 0));
   if (!Number.isFinite(medals) || Math.abs(medals) > MAX_MEDALS) throw new ValidationError('枚数を正しく入力してください');
   if (!Number.isFinite(cash) || Math.abs(cash) > MAX_YEN) throw new ValidationError('金額を正しく入力してください');
-  if (medals === 0 && cash === 0) throw new ValidationError('増減枚数を入力してください');
   const d = pick('detail', null);
   let detail = null;
   if (d && typeof d === 'object') {
