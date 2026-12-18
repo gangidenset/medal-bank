@@ -471,7 +471,6 @@ export function chartsView(vm, st) {
         ${RANGES.map((r) => `<button type="button" class="chip${st.range === r.id ? ' on' : ''}" aria-pressed="${st.range === r.id}" data-action="range" data-id="${r.id}">${r.label}</button>`).join('')}
       </div>
       <div class="card"><h2 class="card-title">貯メダル推移</h2><div class="chart" data-chart="medals"></div></div>
-      <div class="card"><h2 class="card-title">円換算資産の推移</h2><div class="chart" data-chart="yen"></div></div>
       <div class="card"><h2 class="card-title">月別収支（直近12ヶ月）</h2><div class="chart" data-chart="monthly"></div>
         <p class="hint">収支 = 貯メダルの増減（円換算）+ 現金の出入り。グラフをタップすると金額が表示されます。</p></div>
       ${usageCard(vm)}

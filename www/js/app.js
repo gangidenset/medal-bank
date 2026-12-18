@@ -410,12 +410,6 @@ function mountCharts(vm) {
       format: (v) => `${ui.num(v)}枚`, ariaLabel: '貯メダル枚数の推移',
     });
   }
-  if (hosts.yen) {
-    lineChart(hosts.yen, {
-      points: series.map((p) => ({ label: label(p.date), value: p.yen })),
-      format: (v) => ui.yen(v), ariaLabel: '円換算資産の推移',
-    });
-  }
   if (hosts.monthly) {
     barChart(hosts.monthly, {
       items: monthlySeries(data.stores, data.transactions, vm.thisMonth, 12).map((m) => ({

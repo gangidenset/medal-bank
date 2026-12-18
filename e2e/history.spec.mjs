@@ -47,11 +47,12 @@ test('履歴から記録を編集・削除できる', async ({ page }) => {
   expect((await stored(page, 'transactions')).find((t) => t.id === 't1')).toBeUndefined();
 });
 
-test('グラフ：貯メダル推移・円換算資産推移・月別収支を描画', async ({ page }) => {
+test('グラフ：貯メダル推移・月別収支を描画（円換算資産の推移はなし）', async ({ page }) => {
   await openApp(page, { data, hash: '#/history/charts' });
-  for (const name of ['medals', 'yen', 'monthly']) {
+  for (const name of ['medals', 'monthly']) {
     await expect(page.locator(`[data-chart="${name}"] svg`)).toBeVisible();
   }
+  await expect(page.locator('[data-chart="yen"]')).toHaveCount(0);
   const box = await page.locator('[data-chart="medals"] svg').boundingBox();
   expect(box.width).toBeGreaterThan(280);
   expect(box.width).toBeLessThanOrEqual(375);
