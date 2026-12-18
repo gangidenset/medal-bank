@@ -13,6 +13,7 @@ import { ValidationError, createDataService, newId } from './data.js';
 import { createDefaultStorage } from './storage.js';
 import { barChart, lineChart, stackedBarChart } from './chart.js';
 import { confetti, countUp, enter, floatDelta, motionOK, pop } from './motion.js';
+import { ask } from './dialog.js';
 import { pendingNotices } from './notify.js';
 import { limit } from './plan.js';
 import * as ui from './ui.js';
@@ -257,6 +258,8 @@ function playMotion(name, vm) {
     celebrate = null;
     return;
   }
+  // 小役カウンター・ヤメ判断は、すぐ押せるように動かさない
+  if (name === 'counter' || name === 'judge') return;
   enter(main);
   if (name === 'home') {
     const total = main.querySelector('[data-testid="total-medals"]');
@@ -539,7 +542,11 @@ async function importFile(file) {
   try {
     const obj = JSON.parse(await file.text());
     const n = { stores: obj?.stores?.length ?? 0, transactions: obj?.transactions?.length ?? 0 };
-    if (!confirm(`今のデータを、バックアップの内容（店舗 ${n.stores}件・記録 ${n.transactions}件）に置き換えます。よろしいですか？`)) return;
+    if (!await ask({
+      title: 'バックアップから復元しますか？',
+      message: `今のデータを、バックアップの内容（店舗 ${n.stores}件・記録 ${n.transactions}件）に置き換えます。今のデータは消えます。`,
+      okLabel: '置き換える', icon: '📥', danger: true,
+    })) return;
     const res = await data.importJSON(obj);
     applyTheme();
     toast(`復元しました（店舗 ${res.stores}件・記録 ${res.transactions}件）`);
@@ -659,8 +666,8 @@ const actions = {
     judgeState.minusMode = !judgeState.minusMode;
     render();
   },
-  'count-reset': () => {
-    if (!confirm('G数とカウントをリセットしますか？')) return;
+  'count-reset': async () => {
+    if (!await ask({ title: 'カウントをリセットしますか？', message: 'G数と、数えたボーナス・小役の回数が 0 に戻ります。', okLabel: 'リセット', icon: '🔄', danger: true })) return;
     for (const k of COUNT_KEYS) judgeState[k] = 0;
     judgeState.history = [];
     judgeState.minusMode = false;
@@ -690,14 +697,15 @@ const actions = {
   },
   'spec-reset': async () => {
     const { id } = parseRoute();
-    if (!confirm('組み込みの値に戻しますか？')) return;
+    if (!await ask({ title: '組み込みの値に戻しますか？', message: '編集したスペックは消えて、最初から入っている値に戻ります。', okLabel: '戻す', icon: '↩️' })) return;
     await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
     toast('組み込みの値に戻しました');
     go('#/judge');
   },
   'spec-delete': async () => {
     const { id } = parseRoute();
-    if (!confirm('この機種を削除しますか？')) return;
+    const m = machineList().find((x) => x.id === id);
+    if (!await ask({ title: 'この機種を削除しますか？', message: m ? `「${m.name}」を機種の一覧から消します。` : '', okLabel: '削除する', danger: true })) return;
     await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
     if (judgeState.machineId === id) judgeState.machineId = 'im-ex';
     toast('機種を削除しました');
@@ -721,7 +729,13 @@ const actions = {
   },
   'quick-clear': () => { draft.medals = ''; rerenderRecord(); },
   'delete-tx': async () => {
-    if (!confirm('この記録を削除しますか？')) return;
+    const t = data.transaction(draft.editId);
+    if (!await ask({
+      title: 'この記録を削除しますか？',
+      message: '削除した記録は元に戻せません。貯メダルの残高も、この記録の分だけ戻ります。',
+      preview: t ? ui.txDeletePreview(t, data.store(t.storeId), data.settings.roundingMethod) : '',
+      okLabel: '削除する', danger: true,
+    })) return;
     await data.deleteTransaction(draft.editId);
     toast('記録を削除しました');
     go('#/history');
@@ -742,7 +756,12 @@ const actions = {
     const { id } = parseRoute();
     const store = data.store(id);
     const count = data.transactions.filter((t) => t.storeId === id).length;
-    if (!confirm(`「${store.name}」を削除しますか？\nこの店舗の記録 ${count}件も削除されます。`)) return;
+    if (!await ask({
+      title: `「${store.name}」を削除しますか？`,
+      message: count ? `この店舗の記録 ${count}件も削除されます。元に戻せません。` : '元に戻せません。',
+      preview: `<div class="ask-stat"><span>貯メダル</span><strong>${ui.num(data.balance(id))}枚</strong></div>`,
+      okLabel: '削除する', danger: true,
+    })) return;
     await data.deleteStore(id);
     toast('店舗を削除しました');
     go('#/stores');
@@ -758,8 +777,16 @@ const actions = {
     render();
   },
   reset: async () => {
-    if (!confirm('すべての店舗と記録を削除します。元に戻せません。よろしいですか？')) return;
-    if (!confirm('本当に削除しますか？（先に JSON で保存しておくことをおすすめします）')) return;
+    if (!await ask({
+      title: 'すべてのデータを削除しますか？',
+      message: `店舗 ${data.stores.length}件・記録 ${data.transactions.length}件をすべて削除します。元に戻せません。`,
+      okLabel: '次へ', icon: '⚠️', danger: true,
+    })) return;
+    if (!await ask({
+      title: '本当に削除しますか？',
+      message: '先に「JSON で保存」でバックアップしておくことをおすすめします。',
+      okLabel: 'すべて削除する', icon: '⚠️', danger: true,
+    })) return;
     await data.reset();
     applyTheme();
     toast('すべてのデータを削除しました');

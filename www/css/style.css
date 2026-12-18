@@ -852,3 +852,44 @@ body[data-route="counter"] .toast { bottom: calc(76px + var(--safe-b)); }
   .chart-svg.anim .chart-line { stroke-dasharray: none; stroke-dashoffset: 0; }
   .float-delta, .confetti { display: none; }
 }
+
+/* ---- 確認ダイアログ（js/dialog.js） ---- */
+.ask-open, .ask-open body { overflow: hidden; }
+.ask-layer { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; }
+.ask-backdrop { position: absolute; inset: 0; background: rgb(10 12 20 / 55%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: fade .18s; }
+.ask {
+  position: relative; width: min(380px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto;
+  padding: 24px 20px 18px; border-radius: 22px; background: var(--surface); color: var(--text);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 30%); text-align: center;
+  animation: ask-in .22s cubic-bezier(.2, .9, .3, 1.2);
+}
+.ask-icon {
+  width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 26px; background: var(--accent-soft);
+}
+.ask.danger .ask-icon { background: color-mix(in srgb, var(--neg) 14%, var(--surface)); }
+.ask h2 { font-size: 19px; font-weight: 800; line-height: 1.4; overflow-wrap: anywhere; }
+.ask-msg { margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--muted); white-space: pre-line; }
+.ask-preview { margin: 14px 0 0; text-align: left; }
+.ask-preview .tx-date { padding-top: 0; }
+.ask-preview .tx-card { margin-top: 4px; box-shadow: none; background: var(--surface-2); border-color: transparent; }
+.tx-card.static:active { transform: none; }
+.ask-stat { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.ask-stat span { font-size: 13px; color: var(--muted); font-weight: 700; }
+.ask-stat strong { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ask-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+.ask-actions button {
+  min-height: 48px; border-radius: 14px; font-size: 16px; font-weight: 800; cursor: pointer;
+  transition: transform .08s, filter .08s;
+}
+.ask-actions button:active { transform: scale(.96); }
+.ask-cancel { border: 1px solid var(--line); background: var(--surface); color: var(--text); }
+.ask-ok { border: 0; background: var(--accent); color: var(--accent-ink); }
+.ask.danger .ask-ok { background: #c81e1e; color: #fff; } /* ダークモードでも白い文字が読める濃さの赤 */
+.ask-actions button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+.ask-layer.closing { pointer-events: none; }
+.ask-layer.closing .ask { animation: ask-out .16s ease-in forwards; }
+.ask-layer.closing .ask-backdrop { animation: fade .16s reverse forwards; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(10px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes ask-out { to { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .ask, .ask-backdrop, .ask-layer.closing .ask, .ask-layer.closing .ask-backdrop { animation: none; } }

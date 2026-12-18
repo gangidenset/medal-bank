@@ -102,7 +102,7 @@ export function guideSheet(guide) {
 }
 
 /** 記録 1件のカード（ホームと履歴で共通） */
-export function txCard(t, store, method) {
+export function txCard(t, store, method, { asStatic = false } = {}) {
   const y = roundYen(medalsToYen(t.medals, store?.exchangeRate), method);
   const sub = [t.machine, t.machineNumber && `${t.machineNumber}番台`, t.detail?.games && `${num(t.detail.games)}G`].filter(Boolean).map(esc).join('・');
   const mins = t.detail?.minutes;
@@ -112,7 +112,7 @@ export function txCard(t, store, method) {
     ev != null && `期待値 <span class="${tone(ev)}">${signed(ev)}円</span>`,
   ].filter(Boolean).join('　');
   return `
-    <a class="tx-card" href="#/record/${esc(t.id)}" data-testid="tx-card">
+    <${asStatic ? 'div' : 'a'} class="tx-card${asStatic ? ' static' : ''}"${asStatic ? '' : ` href="#/record/${esc(t.id)}" data-testid="tx-card"`}>
       <div class="tx-main">
         <div class="tx-store">${esc(store?.name ?? '（削除した店舗）')}${t.type !== 'play' ? ` <span class="badge">${esc(typeLabel(t.type))}</span>` : ''}</div>
         ${sub ? `<div class="tx-sub">${sub}</div>` : ''}
@@ -123,8 +123,11 @@ export function txCard(t, store, method) {
         ${t.medals ? `<div class="tx-medals ${tone(t.medals)}">${signed(t.medals)}枚</div><div class="tx-yen">${signedYen(y)}</div>` : ''}
         ${t.cash ? `<div class="tx-cash ${tone(t.cash)}">現金 ${signed(t.cash)}円</div>` : ''}
       </div>
-    </a>`;
+    </${asStatic ? 'div' : 'a'}>`;
 }
+
+/** 削除の確認ダイアログで見せる、消える記録 */
+export const txDeletePreview = (t, store, method) => `<div class="tx-date">${dayLabel(t.date)}${t.time ? ` ${esc(t.time)}` : ''}</div>${txCard(t, store, method, { asStatic: true })}`;
 
 function groupByDate(transactions) {
   const groups = [];

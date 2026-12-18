@@ -75,6 +75,7 @@ www/                    アプリ本体（GitHub Pages・Capacitor の公開フ�
   js/guides.js          使い方ガイドの文章（画面ごと）
   js/machines.js        機種スペック（組み込みは BIG・REG・機械割のみ）
   js/motion.js          画面の動き（カウントアップ・保存の演出・紙吹雪）
+  js/dialog.js          確認ダイアログ（削除・復元・リセットの確認）
   manifest.json         PWA の設定（standalone 表示・アイコン）
   service-worker.js     オフライン対応
   icons/                アプリアイコン（assets/icon-source.png から scripts/make_icons.py で生成）

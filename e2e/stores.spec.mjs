@@ -52,11 +52,11 @@ test('店舗の削除：確認のうえ、その店舗の記録も削除', async
     },
     hash: '#/store/a',
   });
-  let message = '';
-  page.once('dialog', (d) => { message = d.message(); d.accept(); });
   await page.getByRole('button', { name: 'この店舗を削除' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('記録 1件も削除');
+  await expect(page.getByRole('alertdialog')).toContainText('3,500枚');
+  await page.getByRole('button', { name: '削除する' }).click();
   await expect(page).toHaveURL(/#\/stores$/);
-  expect(message).toContain('記録 1件も削除');
   await expect(page.getByTestId('store-card')).toHaveCount(1);
   expect((await stored(page, 'transactions')).map((t) => t.id)).toEqual(['t2']);
 });

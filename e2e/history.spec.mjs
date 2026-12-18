@@ -48,8 +48,18 @@ test('履歴から記録を編集・削除できる', async ({ page }) => {
   await expect(page.getByTestId('tx-card').first()).toContainText('+1,000枚');
 
   await page.getByTestId('tx-card').first().click();
-  page.once('dialog', (d) => d.accept());
+  // キャンセルすると消えない
   await page.getByRole('button', { name: 'この記録を削除' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('この記録を削除しますか？');
+  await expect(dialog.locator('.ask-preview')).toContainText('10/20（火）');
+  await expect(dialog.locator('.ask-preview')).toContainText('+1,000枚');
+  await expect(page.getByTestId('ask-cancel')).toBeFocused(); // 誤って消さないよう、最初はキャンセルに
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '記録を編集' })).toBeVisible();
+  await page.getByRole('button', { name: 'この記録を削除' }).click();
+  await page.getByRole('button', { name: '削除する' }).click();
   await expect(page.getByTestId('tx-card')).toHaveCount(2);
   expect((await stored(page, 'transactions')).find((t) => t.id === 't1')).toBeUndefined();
 });
