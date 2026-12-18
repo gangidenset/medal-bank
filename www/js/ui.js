@@ -428,10 +428,13 @@ export function historyView(vm, st) {
     ${topbar('履歴')}
     <div class="content">
       ${historyTabs('list')}
-      <div class="month-nav">
-        <button class="icon-btn" type="button" data-action="month" data-d="-1" aria-label="前の月">${icon('back')}</button>
-        <strong data-testid="history-month">${monthLabel(st.month)}</strong>
-        <button class="icon-btn flip" type="button" data-action="month" data-d="1" aria-label="次の月" ${st.month >= vm.thisMonth ? 'disabled' : ''}>${icon('back')}</button>
+      <div class="month-nav month-bar">
+        <button class="month-btn" type="button" data-action="month" data-d="-1" aria-label="前の月">${icon('back')}<span>${Number(addMonths(st.month, -1).slice(5))}月</span></button>
+        <div class="month-cur">
+          <strong data-testid="history-month">${monthLabel(st.month)}</strong>
+          ${st.month === vm.thisMonth ? '<span class="month-tag">今月</span>' : '<button type="button" class="month-today" data-action="month-now">今月へ</button>'}
+        </div>
+        <button class="month-btn next" type="button" data-action="month" data-d="1" aria-label="次の月" ${st.month >= vm.thisMonth ? 'disabled' : ''}><span>${Number(addMonths(st.month, 1).slice(5))}月</span>${icon('back', 'flip-x')}</button>
       </div>
       ${data.stores.length > 1 ? `
         <label class="sr-only" for="history-store">店舗で絞り込み</label>

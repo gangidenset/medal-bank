@@ -696,6 +696,7 @@ const actions = {
     historyState.month = next > monthOf(dateStr(new Date())) ? historyState.month : next;
     render();
   },
+  'month-now': () => { historyState.month = monthOf(dateStr(new Date())); render(); },
   range: (el) => { chartState.range = el.dataset.id; render(); },
   'exchange-preset': (el) => {
     const input = document.getElementById('st-exchange');

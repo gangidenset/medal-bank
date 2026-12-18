@@ -25,9 +25,16 @@ test('履歴：日付ごとにまとめたカード、月の合計', async ({ pa
   await expect(cards.nth(2)).toContainText('約-14,545円');
   await expect(page.getByTestId('history-medals')).toHaveText('+700枚');
 
+  await expect(page.getByRole('button', { name: '前の月' })).toHaveText('9月');
+  await expect(page.getByRole('button', { name: '次の月' })).toBeDisabled();
+  await expect(page.locator('.month-tag')).toHaveText('今月');
   await page.getByRole('button', { name: '前の月' }).click();
   await expect(page.getByTestId('history-month')).toHaveText('2026年9月');
   await expect(cards).toHaveCount(1);
+  await page.getByRole('button', { name: '前の月' }).click();
+  await expect(page.getByRole('button', { name: '次の月' })).toHaveText('9月');
+  await page.getByRole('button', { name: '今月へ' }).click();
+  await expect(page.getByTestId('history-month')).toHaveText('2026年10月');
 });
 
 test('履歴から記録を編集・削除できる', async ({ page }) => {
