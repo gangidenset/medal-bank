@@ -2,7 +2,7 @@
 
 import { TX_TYPES, addMonths, applySign, medalsToYen, monthlyUsage, perHour, playMinutes, roundYen, txProfit, typeLabel, yenPerMedal } from './calculation.js';
 import { can, limit, planLabel } from './plan.js';
-import { MACHINE_TYPES, guessMachineType } from './analysis.js';
+import { MACHINE_TYPES, PROFILE_MIN, guessMachineType } from './analysis.js';
 import { evaluateMedals, formatExpr } from './calc.js';
 
 // ---- 表示の整形 ----
@@ -102,7 +102,7 @@ export function guideSheet(guide) {
 }
 
 /** 記録 1件のカード（ホームと履歴で共通） */
-export function txCard(t, store, method) {
+export function txCard(t, store, method, { asStatic = false } = {}) {
   const y = roundYen(medalsToYen(t.medals, store?.exchangeRate), method);
   const sub = [t.machine, t.machineNumber && `${t.machineNumber}番台`, t.detail?.games && `${num(t.detail.games)}G`].filter(Boolean).map(esc).join('・');
   const mins = t.detail?.minutes;
@@ -112,7 +112,7 @@ export function txCard(t, store, method) {
     ev != null && `期待値 <span class="${tone(ev)}">${signed(ev)}円</span>`,
   ].filter(Boolean).join('　');
   return `
-    <a class="tx-card" href="#/record/${esc(t.id)}" data-testid="tx-card">
+    <${asStatic ? 'div' : 'a'} class="tx-card${asStatic ? ' static' : ''}"${asStatic ? '' : ` href="#/record/${esc(t.id)}" data-testid="tx-card"`}>
       <div class="tx-main">
         <div class="tx-store">${esc(store?.name ?? '（削除した店舗）')}${t.type !== 'play' ? ` <span class="badge">${esc(typeLabel(t.type))}</span>` : ''}</div>
         ${sub ? `<div class="tx-sub">${sub}</div>` : ''}
@@ -123,8 +123,11 @@ export function txCard(t, store, method) {
         ${t.medals ? `<div class="tx-medals ${tone(t.medals)}">${signed(t.medals)}枚</div><div class="tx-yen">${signedYen(y)}</div>` : ''}
         ${t.cash ? `<div class="tx-cash ${tone(t.cash)}">現金 ${signed(t.cash)}円</div>` : ''}
       </div>
-    </a>`;
+    </${asStatic ? 'div' : 'a'}>`;
 }
+
+/** 削除の確認ダイアログで見せる、消える記録 */
+export const txDeletePreview = (t, store, method) => `<div class="tx-date">${dayLabel(t.date)}${t.time ? ` ${esc(t.time)}` : ''}</div>${txCard(t, store, method, { asStatic: true })}`;
 
 function groupByDate(transactions) {
   const groups = [];
@@ -428,10 +431,13 @@ export function historyView(vm, st) {
     ${topbar('履歴')}
     <div class="content">
       ${historyTabs('list')}
-      <div class="month-nav">
-        <button class="icon-btn" type="button" data-action="month" data-d="-1" aria-label="前の月">${icon('back')}</button>
-        <strong data-testid="history-month">${monthLabel(st.month)}</strong>
-        <button class="icon-btn flip" type="button" data-action="month" data-d="1" aria-label="次の月" ${st.month >= vm.thisMonth ? 'disabled' : ''}>${icon('back')}</button>
+      <div class="month-nav month-bar">
+        <button class="month-btn" type="button" data-action="month" data-d="-1" aria-label="前の月">${icon('back')}<span>${Number(addMonths(st.month, -1).slice(5))}月</span></button>
+        <div class="month-cur">
+          <strong data-testid="history-month">${monthLabel(st.month)}</strong>
+          ${st.month === vm.thisMonth ? '<span class="month-tag">今月</span>' : '<button type="button" class="month-today" data-action="month-now">今月へ</button>'}
+        </div>
+        <button class="month-btn next" type="button" data-action="month" data-d="1" aria-label="次の月" ${st.month >= vm.thisMonth ? 'disabled' : ''}><span>${Number(addMonths(st.month, 1).slice(5))}月</span>${icon('back', 'flip-x')}</button>
       </div>
       ${data.stores.length > 1 ? `
         <label class="sr-only" for="history-store">店舗で絞り込み</label>
@@ -471,7 +477,6 @@ export function chartsView(vm, st) {
         ${RANGES.map((r) => `<button type="button" class="chip${st.range === r.id ? ' on' : ''}" aria-pressed="${st.range === r.id}" data-action="range" data-id="${r.id}">${r.label}</button>`).join('')}
       </div>
       <div class="card"><h2 class="card-title">貯メダル推移</h2><div class="chart" data-chart="medals"></div></div>
-      <div class="card"><h2 class="card-title">円換算資産の推移</h2><div class="chart" data-chart="yen"></div></div>
       <div class="card"><h2 class="card-title">月別収支（直近12ヶ月）</h2><div class="chart" data-chart="monthly"></div>
         <p class="hint">収支 = 貯メダルの増減（円換算）+ 現金の出入り。グラフをタップすると金額が表示されます。</p></div>
       ${usageCard(vm)}
@@ -563,6 +568,25 @@ function groupTable(title, rows, method, { id, hourly = true, note = '' } = {}) 
     </div>`;
 }
 
+/** 大勝ち・大負け・連勝・連敗・一番の落ち込み */
+function recordsCard(r, method) {
+  if (!r) return '';
+  const y = (v) => `${signed(roundYen(v, method))}円`;
+  const when = (x) => (x ? `${dayLabel(x.date)}${x.machine ? `・${esc(x.machine)}` : ''}` : '');
+  const now = r.current ? `今 ${r.current.count}${r.current.kind === 'win' ? '連勝中' : '連敗中'}` : '';
+  return `
+    <div class="card" data-testid="diag-records">
+      <h2 class="card-title">大勝ち・大負け・連勝・連敗</h2>
+      <div class="stat-grid">
+        <div><span>一番の大勝ち</span><strong class="pos" data-testid="rec-best">${r.best ? y(r.best.profit) : '−'}</strong><small>${when(r.best)}</small></div>
+        <div><span>一番の大負け</span><strong class="neg" data-testid="rec-worst">${r.worst ? y(r.worst.profit) : '−'}</strong><small>${when(r.worst)}</small></div>
+        <div><span>最長の連勝</span><strong data-testid="rec-win">${r.maxWin}連勝</strong><small>${r.maxWin ? `${dayLabel(r.maxWinEnd)}まで` : ''}${r.current?.kind === 'win' ? `・${now}` : ''}</small></div>
+        <div><span>最長の連敗</span><strong data-testid="rec-lose">${r.maxLose}連敗</strong><small>${r.maxLose ? `${dayLabel(r.maxLoseEnd)}まで` : ''}${r.current?.kind === 'lose' ? `・${now}` : ''}</small></div>
+      </div>
+      ${r.drawdown.amount > 0.5 ? `<p class="hint" data-testid="rec-drawdown">一番の落ち込み：<strong class="neg">${y(-r.drawdown.amount)}</strong>（収支の累計が一番高かった ${r.drawdown.from ? dayLabel(r.drawdown.from) : '最初'} から ${dayLabel(r.drawdown.to)} までに減った額）</p>` : ''}
+    </div>`;
+}
+
 export function diagnosisView(vm, st) {
   const { method } = vm;
   const head = `${topbar('履歴')}<div class="content">${historyTabs('diagnosis')}`;
@@ -589,14 +613,29 @@ export function diagnosisView(vm, st) {
       </div>
       <div class="card" data-testid="diag-insights">
         <h2 class="card-title">あなたの傾向</h2>
+        ${d.profile ? `
+          <div class="diag-profile" data-testid="diag-profile">
+            <div class="diag-profile-label">🔍 分析結果</div>
+            <p class="diag-profile-text">あなたは<strong>『${esc(d.profile.type)}』</strong>です。</p>
+            <ul>${d.profile.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+          </div>`
+          : `<p class="hint">記録が${PROFILE_MIN}回たまると、あなたのタイプを診断します（あと${PROFILE_MIN - o.count}回）。</p>`}
         ${d.insights.length
           ? `<ul class="insights">${d.insights.map((i) => `<li class="${i.tone}"><strong>${esc(i.text)}</strong>${i.detail ? `<span>${esc(i.detail)}</span>` : ''}</li>`).join('')}</ul>`
           : '<p class="muted">記録が増えると、得意・苦手な傾向を表示します（同じ条件で3回以上が目安）。</p>'}
+        ${d.advice.length ? `
+          <div class="diag-advice" data-testid="diag-advice">
+            <div class="diag-advice-title">💡 次に打つときのおすすめ</div>
+            <ol>${d.advice.map((a) => `<li><strong>${esc(a.text)}</strong><span>${esc(a.why)}</span></li>`).join('')}</ol>
+          </div>` : ''}
       </div>
       ${groupTable('機種タイプ別', d.byType, method, { id: 'diag-type', note: '機種タイプは記録画面で選べます（ジャグラー等は機種名から自動で判定）。' })}
       ${groupTable('機種別', d.byMachine.slice(0, 10), method, { id: 'diag-machine' })}
       ${groupTable('曜日別', d.byWeekday, method, { id: 'diag-weekday', hourly: false })}
       ${groupTable('打ち始めの時間帯別', d.byBand, method, { id: 'diag-band', note: '開始時刻を入れた記録だけで集計します。' })}
+      ${groupTable('稼働時間の長さ別', d.byLength, method, { id: 'diag-length', note: '開始・終了時刻を入れた記録だけで集計します。' })}
+      ${groupTable('回したゲーム数別', d.byGames, method, { id: 'diag-games', note: 'ゲーム数を入れた記録だけで集計します。' })}
+      ${recordsCard(d.records, method)}
       ${groupTable('実戦カウンターの推定別', d.byHigh, method, { id: 'diag-high', note: '小役カウンターから「この台の結果を記録する」で記録した台の、設定4以上の可能性ごとの成績です。' })}
       ${vm.data.stores.length > 1 ? groupTable('店舗別', d.byStore, method, { id: 'diag-store' }) : ''}
       ${workCard(vm.work(d.sessions), method, '時給・期待値')}

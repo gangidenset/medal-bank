@@ -12,6 +12,8 @@ import { GUIDES, guideKeyFor } from './guides.js';
 import { ValidationError, createDataService, newId } from './data.js';
 import { createDefaultStorage } from './storage.js';
 import { barChart, lineChart, stackedBarChart } from './chart.js';
+import { confetti, countUp, enter, floatDelta, motionOK, pop } from './motion.js';
+import { ask } from './dialog.js';
 import { pendingNotices } from './notify.js';
 import { limit } from './plan.js';
 import * as ui from './ui.js';
@@ -235,11 +237,46 @@ function render() {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  if (lastRoute !== r.key) {
+  const entered = lastRoute !== r.key;
+  if (entered) {
     window.scrollTo(0, 0);
     lastRoute = r.key;
   }
-  mountCharts(vm);
+  mountCharts(vm, { animate: entered || chartAnimate });
+  chartAnimate = false;
+  if (entered) playMotion(r.name, vm);
+}
+
+// ---- 動き（motion.js）：画面を開いたときと、記録を保存したあと ----
+
+let chartAnimate = false; // 期間を切り替えたときもグラフを描く動きを出す
+let firstHome = true; // アプリを開いて最初のホームだけ、数字を 0 から数え上げる
+let celebrate = null; // 保存した直後：{ before, delta, goalBefore }
+
+function playMotion(name, vm) {
+  if (!motionOK()) {
+    celebrate = null;
+    return;
+  }
+  // 小役カウンター・ヤメ判断は、すぐ押せるように動かさない
+  if (name === 'counter' || name === 'judge') return;
+  enter(main);
+  if (name === 'home') {
+    const total = main.querySelector('[data-testid="total-medals"]');
+    if (celebrate) {
+      const c = celebrate;
+      celebrate = null;
+      countUp(total, { from: c.before, duration: 650 });
+      if (c.delta) floatDelta(main.querySelector('.hero'), `${ui.signed(c.delta)}枚`, c.delta > 0);
+      pop(total);
+      if (c.goalBefore === false && vm.goal?.achieved) setTimeout(confetti, 300);
+    } else if (firstHome) {
+      for (const id of ['total-medals', 'total-yen', 'month-medals', 'month-profit']) countUp(main.querySelector(`[data-testid="${id}"]`));
+    }
+    firstHome = false;
+  } else if (name === 'history' || name === 'review') {
+    for (const el of main.querySelectorAll('.tile-val, .stat-grid strong')) countUp(el, { duration: 550 });
+  }
 }
 
 function rerenderRecord() {
@@ -393,7 +430,8 @@ function refreshJudge() {
   if (res) res.innerHTML = ui.judgeResult(vm, judgeState);
 }
 
-function mountCharts(vm) {
+function mountCharts(vm, { animate = false } = {}) {
+  animate = animate && motionOK();
   const hosts = Object.fromEntries([...main.querySelectorAll('[data-chart]')].map((h) => [h.dataset.chart, h]));
   if (!Object.keys(hosts).length) return;
   const range = ui.RANGES.find((x) => x.id === chartState.range);
@@ -407,13 +445,7 @@ function mountCharts(vm) {
   if (hosts.medals) {
     lineChart(hosts.medals, {
       points: series.map((p) => ({ label: label(p.date), value: p.medals })),
-      format: (v) => `${ui.num(v)}枚`, ariaLabel: '貯メダル枚数の推移',
-    });
-  }
-  if (hosts.yen) {
-    lineChart(hosts.yen, {
-      points: series.map((p) => ({ label: label(p.date), value: p.yen })),
-      format: (v) => ui.yen(v), ariaLabel: '円換算資産の推移',
+      format: (v) => `${ui.num(v)}枚`, ariaLabel: '貯メダル枚数の推移', animate,
     });
   }
   if (hosts.monthly) {
@@ -421,7 +453,7 @@ function mountCharts(vm) {
       items: monthlySeries(data.stores, data.transactions, vm.thisMonth, 12).map((m) => ({
         label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, value: roundYen(m.profit, vm.method),
       })),
-      format: (v) => `${ui.signed(v)}円`, ariaLabel: '月別収支',
+      format: (v) => `${ui.signed(v)}円`, ariaLabel: '月別収支', animate,
     });
   }
   if (hosts.usage) {
@@ -432,7 +464,7 @@ function mountCharts(vm) {
         label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, values: [y(m.medalYen), m.cash], m,
       })),
       format: (it) => `${it.short}：引き落とし ${ui.num(it.m.medals)}枚（${ui.yen(y(it.m.medalYen))}）・現金 ${ui.num(it.m.cash)}円`,
-      ariaLabel: '月別の使った分（貯メダルの引き落とし・現金）',
+      ariaLabel: '月別の使った分（貯メダルの引き落とし・現金）', animate,
     });
   }
 }
@@ -510,7 +542,11 @@ async function importFile(file) {
   try {
     const obj = JSON.parse(await file.text());
     const n = { stores: obj?.stores?.length ?? 0, transactions: obj?.transactions?.length ?? 0 };
-    if (!confirm(`今のデータを、バックアップの内容（店舗 ${n.stores}件・記録 ${n.transactions}件）に置き換えます。よろしいですか？`)) return;
+    if (!await ask({
+      title: 'バックアップから復元しますか？',
+      message: `今のデータを、バックアップの内容（店舗 ${n.stores}件・記録 ${n.transactions}件）に置き換えます。今のデータは消えます。`,
+      okLabel: '置き換える', icon: '📥', danger: true,
+    })) return;
     const res = await data.importJSON(obj);
     applyTheme();
     toast(`復元しました（店舗 ${res.stores}件・記録 ${res.transactions}件）`);
@@ -630,8 +666,8 @@ const actions = {
     judgeState.minusMode = !judgeState.minusMode;
     render();
   },
-  'count-reset': () => {
-    if (!confirm('G数とカウントをリセットしますか？')) return;
+  'count-reset': async () => {
+    if (!await ask({ title: 'カウントをリセットしますか？', message: 'G数と、数えたボーナス・小役の回数が 0 に戻ります。', okLabel: 'リセット', icon: '🔄', danger: true })) return;
     for (const k of COUNT_KEYS) judgeState[k] = 0;
     judgeState.history = [];
     judgeState.minusMode = false;
@@ -661,14 +697,15 @@ const actions = {
   },
   'spec-reset': async () => {
     const { id } = parseRoute();
-    if (!confirm('組み込みの値に戻しますか？')) return;
+    if (!await ask({ title: '組み込みの値に戻しますか？', message: '編集したスペックは消えて、最初から入っている値に戻ります。', okLabel: '戻す', icon: '↩️' })) return;
     await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
     toast('組み込みの値に戻しました');
     go('#/judge');
   },
   'spec-delete': async () => {
     const { id } = parseRoute();
-    if (!confirm('この機種を削除しますか？')) return;
+    const m = machineList().find((x) => x.id === id);
+    if (!await ask({ title: 'この機種を削除しますか？', message: m ? `「${m.name}」を機種の一覧から消します。` : '', okLabel: '削除する', danger: true })) return;
     await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
     if (judgeState.machineId === id) judgeState.machineId = 'im-ex';
     toast('機種を削除しました');
@@ -692,7 +729,13 @@ const actions = {
   },
   'quick-clear': () => { draft.medals = ''; rerenderRecord(); },
   'delete-tx': async () => {
-    if (!confirm('この記録を削除しますか？')) return;
+    const t = data.transaction(draft.editId);
+    if (!await ask({
+      title: 'この記録を削除しますか？',
+      message: '削除した記録は元に戻せません。貯メダルの残高も、この記録の分だけ戻ります。',
+      preview: t ? ui.txDeletePreview(t, data.store(t.storeId), data.settings.roundingMethod) : '',
+      okLabel: '削除する', danger: true,
+    })) return;
     await data.deleteTransaction(draft.editId);
     toast('記録を削除しました');
     go('#/history');
@@ -702,7 +745,8 @@ const actions = {
     historyState.month = next > monthOf(dateStr(new Date())) ? historyState.month : next;
     render();
   },
-  range: (el) => { chartState.range = el.dataset.id; render(); },
+  'month-now': () => { historyState.month = monthOf(dateStr(new Date())); render(); },
+  range: (el) => { chartState.range = el.dataset.id; chartAnimate = true; render(); },
   'exchange-preset': (el) => {
     const input = document.getElementById('st-exchange');
     input.value = el.dataset.v;
@@ -712,7 +756,12 @@ const actions = {
     const { id } = parseRoute();
     const store = data.store(id);
     const count = data.transactions.filter((t) => t.storeId === id).length;
-    if (!confirm(`「${store.name}」を削除しますか？\nこの店舗の記録 ${count}件も削除されます。`)) return;
+    if (!await ask({
+      title: `「${store.name}」を削除しますか？`,
+      message: count ? `この店舗の記録 ${count}件も削除されます。元に戻せません。` : '元に戻せません。',
+      preview: `<div class="ask-stat"><span>貯メダル</span><strong>${ui.num(data.balance(id))}枚</strong></div>`,
+      okLabel: '削除する', danger: true,
+    })) return;
     await data.deleteStore(id);
     toast('店舗を削除しました');
     go('#/stores');
@@ -728,8 +777,16 @@ const actions = {
     render();
   },
   reset: async () => {
-    if (!confirm('すべての店舗と記録を削除します。元に戻せません。よろしいですか？')) return;
-    if (!confirm('本当に削除しますか？（先に JSON で保存しておくことをおすすめします）')) return;
+    if (!await ask({
+      title: 'すべてのデータを削除しますか？',
+      message: `店舗 ${data.stores.length}件・記録 ${data.transactions.length}件をすべて削除します。元に戻せません。`,
+      okLabel: '次へ', icon: '⚠️', danger: true,
+    })) return;
+    if (!await ask({
+      title: '本当に削除しますか？',
+      message: '先に「JSON で保存」でバックアップしておくことをおすすめします。',
+      okLabel: 'すべて削除する', icon: '⚠️', danger: true,
+    })) return;
     await data.reset();
     applyTheme();
     toast('すべてのデータを削除しました');
@@ -861,7 +918,9 @@ async function saveRecord() {
     go('#/history');
     return;
   }
+  const before = buildVM();
   const rec = await data.addTransaction(input);
+  celebrate = { before: before.pf.totalMedals, delta: rec.medals, goalBefore: before.goal ? before.goal.achieved : null };
   const store = data.store(rec.storeId);
   const what = rec.medals ? `${ui.signed(rec.medals)}枚` : `${ui.signed(rec.cash)}円`;
   const message = !rec.medals && !rec.cash

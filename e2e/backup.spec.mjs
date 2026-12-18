@@ -20,13 +20,18 @@ test('JSON で保存 → 全削除 → JSON から復元で元どおり', async 
   expect(json).toMatchObject({ app: 'medal-bank', schemaVersion: 1 });
   expect(json.stores[0]).toMatchObject({ name: '店舗A', currentMedals: 4200 });
 
-  page.on('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'すべてのデータを削除' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('すべてのデータを削除しますか？');
+  await page.getByTestId('ask-ok').click();
+  await expect(page.getByRole('alertdialog')).toContainText('本当に削除しますか？');
+  await page.getByTestId('ask-ok').click();
   await expect(page).toHaveURL(/#\/home$/);
   await expect(page.getByText('はじめに店舗を登録しましょう')).toBeVisible();
 
   await page.locator('.nav').getByRole('link', { name: '設定' }).click();
   await page.locator('#import-file').setInputFiles(file);
+  await expect(page.getByRole('alertdialog')).toContainText('店舗 1件・記録 1件');
+  await page.getByRole('button', { name: '置き換える' }).click();
   await expect(page.locator('#toast')).toContainText('復元しました（店舗 1件・記録 1件）');
   await page.locator('.nav').getByRole('link', { name: 'ホーム' }).click();
   await expect(totalMedals(page)).toHaveText('4,200枚');

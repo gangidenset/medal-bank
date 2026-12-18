@@ -25,9 +25,16 @@ test('履歴：日付ごとにまとめたカード、月の合計', async ({ pa
   await expect(cards.nth(2)).toContainText('約-14,545円');
   await expect(page.getByTestId('history-medals')).toHaveText('+700枚');
 
+  await expect(page.getByRole('button', { name: '前の月' })).toHaveText('9月');
+  await expect(page.getByRole('button', { name: '次の月' })).toBeDisabled();
+  await expect(page.locator('.month-tag')).toHaveText('今月');
   await page.getByRole('button', { name: '前の月' }).click();
   await expect(page.getByTestId('history-month')).toHaveText('2026年9月');
   await expect(cards).toHaveCount(1);
+  await page.getByRole('button', { name: '前の月' }).click();
+  await expect(page.getByRole('button', { name: '次の月' })).toHaveText('9月');
+  await page.getByRole('button', { name: '今月へ' }).click();
+  await expect(page.getByTestId('history-month')).toHaveText('2026年10月');
 });
 
 test('履歴から記録を編集・削除できる', async ({ page }) => {
@@ -41,17 +48,28 @@ test('履歴から記録を編集・削除できる', async ({ page }) => {
   await expect(page.getByTestId('tx-card').first()).toContainText('+1,000枚');
 
   await page.getByTestId('tx-card').first().click();
-  page.once('dialog', (d) => d.accept());
+  // キャンセルすると消えない
   await page.getByRole('button', { name: 'この記録を削除' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText('この記録を削除しますか？');
+  await expect(dialog.locator('.ask-preview')).toContainText('10/20（火）');
+  await expect(dialog.locator('.ask-preview')).toContainText('+1,000枚');
+  await expect(page.getByTestId('ask-cancel')).toBeFocused(); // 誤って消さないよう、最初はキャンセルに
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '記録を編集' })).toBeVisible();
+  await page.getByRole('button', { name: 'この記録を削除' }).click();
+  await page.getByRole('button', { name: '削除する' }).click();
   await expect(page.getByTestId('tx-card')).toHaveCount(2);
   expect((await stored(page, 'transactions')).find((t) => t.id === 't1')).toBeUndefined();
 });
 
-test('グラフ：貯メダル推移・円換算資産推移・月別収支を描画', async ({ page }) => {
+test('グラフ：貯メダル推移・月別収支を描画（円換算資産の推移はなし）', async ({ page }) => {
   await openApp(page, { data, hash: '#/history/charts' });
-  for (const name of ['medals', 'yen', 'monthly']) {
+  for (const name of ['medals', 'monthly']) {
     await expect(page.locator(`[data-chart="${name}"] svg`)).toBeVisible();
   }
+  await expect(page.locator('[data-chart="yen"]')).toHaveCount(0);
   const box = await page.locator('[data-chart="medals"] svg').boundingBox();
   expect(box.width).toBeGreaterThan(280);
   expect(box.width).toBeLessThanOrEqual(375);

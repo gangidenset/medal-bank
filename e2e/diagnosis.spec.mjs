@@ -19,10 +19,21 @@ test('立ち回り診断：勝率・平均収支・時給と、得意/苦手の�
   await expect(page.getByTestId('diag-hourly')).toHaveText('-1,090円'); // -24,000円 ÷ 22時間
   const insights = page.getByTestId('diag-insights');
   await expect(insights).toContainText('あなたはスマスロよりAタイプの方が明らかに成績が良いです。');
+  await expect(page.getByTestId('diag-profile')).toContainText(/あなたは『.+タイプ』です。/);
   await expect(insights).toContainText('土曜日の収支が −86,000円 です。');
   await expect(insights).toContainText('18時以降から打ち始めた場合の勝率が 0.0% です。');
   await expect(page.getByTestId('diag-type')).toContainText('Aタイプ');
   await expect(page.getByTestId('diag-type')).toContainText('+4,428'); // Aタイプの時給：62,000円 ÷ 14時間
+
+  // 稼働時間の長さ別・大勝ち/大負け・連勝/連敗
+  await expect(page.getByTestId('diag-length')).toContainText('2〜5時間');
+  await expect(page.getByTestId('rec-best')).toHaveText('+24,000円');
+  await expect(page.getByTestId('diag-records')).toContainText('10/6（火）・アイムジャグラーEX');
+  await expect(page.getByTestId('rec-worst')).toHaveText('-30,000円');
+  await expect(page.getByTestId('rec-win')).toHaveText('3連勝');
+  await expect(page.getByTestId('rec-lose')).toHaveText('2連敗');
+  await expect(page.getByTestId('diag-records')).toContainText('今 2連敗中');
+  await expect(page.getByTestId('rec-drawdown')).toContainText('-56,000円');
 });
 
 test('機種タイプ・ゲーム数を記録でき、ジャグラーは機種名から自動でAタイプになる', async ({ page }) => {
