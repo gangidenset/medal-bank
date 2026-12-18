@@ -148,3 +148,59 @@ export function barChart(host, { items, format, ariaLabel, height = 200 }) {
   });
   host.prepend(svg);
 }
+
+/** 上の角だけ丸めた四角（積み上げの一番上の段） */
+const topRounded = (x, y, w, h, r) => {
+  const rr = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+};
+
+/**
+ * 積み上げ棒グラフ（0 以上の値のみ）。
+ * series: [{ name, cls }]（下から順）、items: [{ label, short, values: [..] }]
+ * format(item) はツールチップの表示。
+ */
+export function stackedBarChart(host, { series, items, format, ariaLabel, height = 200 }) {
+  host.querySelector('svg')?.remove();
+  const f = frame(host, height);
+  const { svg } = f;
+  svg.setAttribute('aria-label', ariaLabel ?? '');
+  const totals = items.map((it) => it.values.reduce((a, v) => a + Math.max(0, v), 0));
+  const { lo, hi, ticks } = niceTicks(0, Math.max(0, ...totals));
+  const sy = (v) => PAD.top + f.h - ((v - lo) / (hi - lo)) * f.h;
+  yAxis(svg, f, sy, ticks);
+  const slot = f.w / items.length;
+  const bw = Math.max(4, Math.min(28, slot * 0.62));
+  const every = slot < 26 ? 3 : slot < 40 ? 2 : 1;
+  const GAP = 2;
+  const tip = tooltip(host);
+  items.forEach((it, i) => {
+    const cx = PAD.left + slot * (i + 0.5);
+    const x = cx - bw / 2;
+    const segs = it.values.map((v, k) => ({ v: Math.max(0, v), k })).filter((s) => s.v > 0);
+    let acc = 0;
+    segs.forEach((s, j) => {
+      const yBottom = sy(acc);
+      acc += s.v;
+      let yTop = sy(acc);
+      const bottom = j === 0 ? yBottom : yBottom - GAP;
+      if (bottom - yTop < 1) yTop = bottom - 1;
+      const h = bottom - yTop;
+      const cls = `chart-stack ${series[s.k].cls}`;
+      svg.append(j === segs.length - 1
+        ? el('path', { d: topRounded(x, yTop, bw, h, 3), class: cls })
+        : el('rect', { x, y: yTop, width: bw, height: h, class: cls }));
+    });
+    const hit = el('rect', { x: cx - slot / 2, y: PAD.top, width: slot, height: f.h, class: 'chart-hit' });
+    hit.addEventListener('pointerdown', () => {
+      tip.hidden = false;
+      tip.textContent = format(it);
+      tip.style.left = `${Math.min(Math.max(cx - tip.offsetWidth / 2, 0), f.width - tip.offsetWidth)}px`;
+    });
+    svg.append(hit);
+    if ((items.length - 1 - i) % every === 0) {
+      svg.append(el('text', { x: cx, y: height - 6, class: 'chart-label', 'text-anchor': 'middle' }, it.short ?? it.label));
+    }
+  });
+  host.prepend(svg);
+}

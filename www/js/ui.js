@@ -1,6 +1,6 @@
 // 画面の描画（HTML 文字列を返すだけ）。データの変更やイベント処理は app.js が担当する。
 
-import { TX_TYPES, addMonths, applySign, medalsToYen, perHour, playMinutes, roundYen, txProfit, typeLabel, yenPerMedal } from './calculation.js';
+import { TX_TYPES, addMonths, applySign, medalsToYen, monthlyUsage, perHour, playMinutes, roundYen, txProfit, typeLabel, yenPerMedal } from './calculation.js';
 import { can, limit, planLabel } from './plan.js';
 import { MACHINE_TYPES, guessMachineType } from './analysis.js';
 import { evaluateMedals, formatExpr } from './calc.js';
@@ -474,6 +474,37 @@ export function chartsView(vm, st) {
       <div class="card"><h2 class="card-title">円換算資産の推移</h2><div class="chart" data-chart="yen"></div></div>
       <div class="card"><h2 class="card-title">月別収支（直近12ヶ月）</h2><div class="chart" data-chart="monthly"></div>
         <p class="hint">収支 = 貯メダルの増減（円換算）+ 現金の出入り。グラフをタップすると金額が表示されます。</p></div>
+      ${usageCard(vm)}
+    </div>`;
+}
+
+/** 使った分（貯メダルの引き落とし・現金）：月別の積み上げグラフ・合計・表 */
+function usageCard(vm) {
+  const { method } = vm;
+  const months = monthlyUsage(vm.data.stores, vm.data.transactions, vm.thisMonth, 12);
+  const now = months[months.length - 1];
+  const sum = months.reduce((a, m) => ({ medals: a.medals + m.medals, medalYen: a.medalYen + m.medalYen, cash: a.cash + m.cash }), { medals: 0, medalYen: 0, cash: 0 });
+  const y = (v) => roundYen(v, method);
+  const rows = months.filter((m) => m.medals || m.cash).reverse();
+  return `
+    <div class="card" data-testid="usage">
+      <h2 class="card-title">使った分（貯メダルの引き落とし・現金）</h2>
+      <div class="chart-legend" aria-hidden="true"><span><i class="medal"></i>貯メダルの引き落とし（円換算）</span><span><i class="cash"></i>現金</span></div>
+      <div class="chart" data-chart="usage"></div>
+      <div class="tiles" style="margin-top:10px">
+        <div class="tile"><div class="tile-label">今月の引き落とし</div><div class="tile-val" data-testid="usage-medals">${num(now.medals)}<small>枚</small></div><div class="tile-sub">${yen(y(now.medalYen))}相当</div></div>
+        <div class="tile"><div class="tile-label">今月使った現金</div><div class="tile-val" data-testid="usage-cash">${num(now.cash)}<small>円</small></div><div class="tile-sub">合計 ${yen(y(now.medalYen + now.cash))}</div></div>
+      </div>
+      <p class="hint" data-testid="usage-12m">直近12ヶ月：引き落とし ${num(sum.medals)}枚（${yen(y(sum.medalYen))}）・現金 ${num(sum.cash)}円・合計 ${yen(y(sum.medalYen + sum.cash))}</p>
+      ${rows.length ? `
+        <details class="usage-details">
+          <summary>表で見る</summary>
+          <table class="table usage-table">
+            <thead><tr><th>月</th><th>引き落とし</th><th>現金</th><th>合計</th></tr></thead>
+            <tbody>${rows.map((m) => `<tr><td>${Number(m.month.slice(5))}月</td><td>${num(m.medals)}枚</td><td>${num(m.cash)}円</td><td>${num(y(m.total))}円</td></tr>`).join('')}</tbody>
+          </table>
+        </details>` : ''}
+      <p class="hint">引き落とし = 再プレイや引き出しで貯メダルが減った分（換金・店舗移動は含みません）。現金 = 現金投資（入れていない記録は現金のマイナス分）。</p>
     </div>`;
 }
 

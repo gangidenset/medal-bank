@@ -283,3 +283,54 @@ export function forecast(stores, transactions, today, { horizons = [3, 6, 12], m
     goalMonths,
   };
 }
+
+// ---- 使った分（貯メダルの引き落とし・現金） ----
+
+/** 「使った」に数えない記録：換金（資産の形が変わるだけ）・店舗移動（置き場所が変わるだけ） */
+const NOT_USAGE = new Set(['exchange', 'transfer']);
+
+/** 記録 1件で使った現金（円）。現金投資を入れていればその額、なければ現金のマイナス分 */
+export function cashSpent(t) {
+  const inv = t.detail?.investment;
+  if (inv != null && inv > 0) return inv;
+  return t.cash < 0 ? -t.cash : 0;
+}
+
+/** 記録 1件の貯メダルの引き落とし（枚、プラスの数）。再プレイ・引き出しで減った分 */
+export const medalsUsed = (t) => (NOT_USAGE.has(t.type) || !(t.medals < 0) ? 0 : -t.medals);
+
+/**
+ * 使った分の集計。
+ * - 引き落とし：貯メダルが減った記録（遊技結果のマイナス・貯メダル引き出しなど。換金・店舗移動は除く）
+ * - 現金：現金投資（なければ現金のマイナス分）
+ */
+export function usageSummary(stores, transactions) {
+  const rate = new Map(stores.map((s) => [s.id, s.exchangeRate]));
+  let medals = 0;
+  let medalYen = 0;
+  let cash = 0;
+  for (const t of transactions) {
+    if (!rate.has(t.storeId)) continue;
+    const m = medalsUsed(t);
+    medals += m;
+    medalYen += medalsToYen(m, rate.get(t.storeId));
+    cash += cashSpent(t);
+  }
+  return { medals, medalYen, cash, total: medalYen + cash };
+}
+
+/** 月別の使った分（endMonth を含めて count ヶ月分、古い順） */
+export function monthlyUsage(stores, transactions, endMonth, count = 12) {
+  const byMonth = new Map();
+  for (const t of transactions) {
+    const m = monthOf(t.date);
+    if (!byMonth.has(m)) byMonth.set(m, []);
+    byMonth.get(m).push(t);
+  }
+  const out = [];
+  for (let k = count - 1; k >= 0; k--) {
+    const month = addMonths(endMonth, -k);
+    out.push({ month, ...usageSummary(stores, byMonth.get(month) ?? []) });
+  }
+  return out;
+}
