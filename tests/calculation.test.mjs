@@ -137,24 +137,29 @@ test('稼働の成績：時給換算・期待値の合計と時給・上振れ/�
   assert.equal(roundYen(w.diff), -3000); // 実収支 6,000 - 期待値 9,000
 });
 
-test('使った分：貯メダルの引き落とし（換金・店舗移動は除く）と現金', () => {
+test('使った分：貯メダルの引き落とし（「貯メダル引き出し」の記録だけ）と現金', () => {
   const txs = [
-    tx('2026-10-01', 'a', -550), // 再プレイで減った
+    tx('2026-10-01', 'a', -550), // 遊技結果のマイナスは数えない
+    tx('2026-10-01', 'a', -110, { type: 'withdraw' }),
+    tx('2026-10-02', 'a', -220, { type: 'other' }), // 残高の修正も数えない
     tx('2026-10-02', 'a', 1000), // 増えた分は数えない
     tx('2026-10-03', 'b', -500, { type: 'withdraw' }),
     tx('2026-10-04', 'a', -1100, { type: 'exchange', cash: 20000 }),
     tx('2026-10-05', 'a', -300, { type: 'transfer' }),
     tx('2026-10-06', 'a', 800, { cash: -10000, detail: { investment: 10000 } }),
     tx('2026-10-07', 'b', 0, { cash: -3000 }),
-    tx('2026-09-07', 'a', -110),
+    tx('2026-09-07', 'a', -110, { type: 'withdraw' }),
+    tx('2026-09-08', 'a', -550),
   ];
-  assert.equal(medalsUsed(txs[3]), 0);
-  assert.equal(cashSpent(txs[5]), 10000);
-  assert.equal(cashSpent(txs[3]), 0);
+  assert.equal(medalsUsed(txs[0]), 0);
+  assert.equal(medalsUsed(txs[1]), 110);
+  assert.equal(medalsUsed(txs[5]), 0); // 換金
+  assert.equal(cashSpent(txs[7]), 10000);
+  assert.equal(cashSpent(txs[5]), 0);
   const u = usageSummary([A, B], txs.filter((t) => t.date.startsWith('2026-10')));
-  assert.equal(u.medals, 1050);
-  assert.equal(Math.round(u.medalYen), 20000); // 550枚/55枚交換 = 10,000円 + 500枚/50枚交換 = 10,000円
+  assert.equal(u.medals, 610);
+  assert.equal(Math.round(u.medalYen), 12000); // 110枚/55枚交換 = 2,000円 + 500枚/50枚交換 = 10,000円
   assert.equal(u.cash, 13000);
   const months = monthlyUsage([A, B], txs, '2026-10', 3);
-  assert.deepEqual(months.map((m) => [m.month, m.medals, m.cash]), [['2026-08', 0, 0], ['2026-09', 110, 0], ['2026-10', 1050, 13000]]);
+  assert.deepEqual(months.map((m) => [m.month, m.medals, m.cash]), [['2026-08', 0, 0], ['2026-09', 110, 0], ['2026-10', 610, 13000]]);
 });

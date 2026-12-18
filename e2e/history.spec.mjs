@@ -68,12 +68,12 @@ test('グラフ：使った分（貯メダルの引き落とし・現金）', as
   await openApp(page, { data: d, hash: '#/history/charts' });
   const usage = page.getByTestId('usage');
   await expect(usage.locator('[data-chart="usage"] svg')).toBeVisible();
-  await expect(page.getByTestId('usage-medals')).toHaveText('1,350枚'); // 800 + 550
+  await expect(page.getByTestId('usage-medals')).toHaveText('550枚'); // 「貯メダル引き出し」だけ（遊技結果の -800 は数えない）
   await expect(page.getByTestId('usage-cash')).toHaveText('5,000円');
-  await expect(page.getByTestId('usage-12m')).toContainText('引き落とし 1,350枚');
+  await expect(page.getByTestId('usage-12m')).toContainText('引き落とし 550枚');
   const box = await usage.locator('svg').boundingBox();
   await usage.locator('svg').click({ position: { x: box.width - 20, y: 100 } });
-  await expect(usage.locator('.chart-tip')).toContainText('10月：引き落とし 1,350枚');
+  await expect(usage.locator('.chart-tip')).toContainText('10月：引き落とし 550枚');
   await usage.getByText('表で見る').click();
   await expect(usage.locator('tbody tr').first()).toContainText('10月');
 });

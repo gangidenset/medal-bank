@@ -504,7 +504,7 @@ function usageCard(vm) {
             <tbody>${rows.map((m) => `<tr><td>${Number(m.month.slice(5))}月</td><td>${num(m.medals)}枚</td><td>${num(m.cash)}円</td><td>${num(y(m.total))}円</td></tr>`).join('')}</tbody>
           </table>
         </details>` : ''}
-      <p class="hint">引き落とし = 再プレイや引き出しで貯メダルが減った分（換金・店舗移動は含みません）。現金 = 現金投資（入れていない記録は現金のマイナス分）。</p>
+      <p class="hint">引き落とし = 「貯メダル引き出し」の記録の合計（遊技結果のマイナス・換金・店舗移動・残高の修正は含みません）。現金 = 現金投資（入れていない記録は現金のマイナス分）。</p>
     </div>`;
 }
 
