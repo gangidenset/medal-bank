@@ -35,9 +35,9 @@ const el = (tag, attrs = {}, text) => {
   return n;
 };
 
-function frame(host, height) {
+function frame(host, height, animate = false) {
   const width = Math.max(240, Math.floor(host.clientWidth || 320));
-  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, width, height, class: 'chart-svg', role: 'img' });
+  const svg = el('svg', { viewBox: `0 0 ${width} ${height}`, width, height, class: animate ? 'chart-svg anim' : 'chart-svg', role: 'img' });
   return { svg, width, height, w: width - PAD.left - PAD.right, h: height - PAD.top - PAD.bottom };
 }
 
@@ -60,13 +60,16 @@ function tooltip(host) {
   return tip;
 }
 
+/** 棒が伸びる順番（左から少しずつ遅らせる） */
+const delay = (i) => ({ style: `animation-delay:${Math.min(i * 30, 400)}ms` });
+
 /**
  * 折れ線グラフ。points: [{ label, value }]（古い順）
- * format(value) はツールチップの表示。
+ * format(value) はツールチップの表示。animate: 線を左から描く
  */
-export function lineChart(host, { points, format, ariaLabel, height = 190 }) {
+export function lineChart(host, { points, format, ariaLabel, height = 190, animate = false }) {
   host.querySelector('svg')?.remove();
-  const f = frame(host, height);
+  const f = frame(host, height, animate);
   const { svg } = f;
   svg.setAttribute('aria-label', ariaLabel ?? '');
   const values = points.map((p) => p.value);
@@ -85,9 +88,9 @@ export function lineChart(host, { points, format, ariaLabel, height = 190 }) {
     const base = sy(Math.max(lo, Math.min(0, hi)));
     svg.append(el('path', { d: `${line}L${sx(points.length - 1)},${base}L${sx(0)},${base}Z`, class: 'chart-area' }));
   }
-  svg.append(el('path', { d: line, class: 'chart-line' }));
+  svg.append(el('path', { d: line, class: 'chart-line', pathLength: 1 }));
   const last = points.length - 1;
-  svg.append(el('circle', { cx: sx(last), cy: sy(points[last].value), r: 4, class: 'chart-dot' }));
+  svg.append(el('circle', { cx: sx(last), cy: sy(points[last].value), r: 4, class: 'chart-dot chart-end' }));
   const guide = el('line', { y1: PAD.top, y2: PAD.top + f.h, class: 'chart-guide', visibility: 'hidden' });
   const dot = el('circle', { r: 5, class: 'chart-dot', visibility: 'hidden' });
   svg.append(guide, dot);
@@ -114,9 +117,9 @@ export function lineChart(host, { points, format, ariaLabel, height = 190 }) {
 }
 
 /** 棒グラフ（プラスとマイナスで色を分ける）。items: [{ label, value }] */
-export function barChart(host, { items, format, ariaLabel, height = 200 }) {
+export function barChart(host, { items, format, ariaLabel, height = 200, animate = false }) {
   host.querySelector('svg')?.remove();
-  const f = frame(host, height);
+  const f = frame(host, height, animate);
   const { svg } = f;
   svg.setAttribute('aria-label', ariaLabel ?? '');
   const values = items.map((p) => p.value);
@@ -133,7 +136,7 @@ export function barChart(host, { items, format, ariaLabel, height = 200 }) {
     const y1 = sy(it.value);
     const bar = el('rect', {
       x: cx - bw / 2, y: Math.min(y0, y1), width: bw, height: Math.max(1, Math.abs(y1 - y0)), rx: 3,
-      class: it.value < 0 ? 'chart-bar neg' : 'chart-bar pos',
+      class: it.value < 0 ? 'chart-bar neg' : 'chart-bar pos', ...delay(i),
     });
     const hit = el('rect', { x: cx - slot / 2, y: PAD.top, width: slot, height: f.h, class: 'chart-hit' });
     hit.addEventListener('pointerdown', () => {
@@ -160,9 +163,9 @@ const topRounded = (x, y, w, h, r) => {
  * series: [{ name, cls }]（下から順）、items: [{ label, short, values: [..] }]
  * format(item) はツールチップの表示。
  */
-export function stackedBarChart(host, { series, items, format, ariaLabel, height = 200 }) {
+export function stackedBarChart(host, { series, items, format, ariaLabel, height = 200, animate = false }) {
   host.querySelector('svg')?.remove();
-  const f = frame(host, height);
+  const f = frame(host, height, animate);
   const { svg } = f;
   svg.setAttribute('aria-label', ariaLabel ?? '');
   const totals = items.map((it) => it.values.reduce((a, v) => a + Math.max(0, v), 0));
@@ -187,9 +190,11 @@ export function stackedBarChart(host, { series, items, format, ariaLabel, height
       if (bottom - yTop < 1) yTop = bottom - 1;
       const h = bottom - yTop;
       const cls = `chart-stack ${series[s.k].cls}`;
+      // 下の段から順に少し遅らせて、積み上がるように伸ばす
+      const d = { style: `animation-delay:${Math.min(i * 30, 400) + j * 120}ms` };
       svg.append(j === segs.length - 1
-        ? el('path', { d: topRounded(x, yTop, bw, h, 3), class: cls })
-        : el('rect', { x, y: yTop, width: bw, height: h, class: cls }));
+        ? el('path', { d: topRounded(x, yTop, bw, h, 3), class: cls, ...d })
+        : el('rect', { x, y: yTop, width: bw, height: h, class: cls, ...d }));
     });
     const hit = el('rect', { x: cx - slot / 2, y: PAD.top, width: slot, height: f.h, class: 'chart-hit' });
     hit.addEventListener('pointerdown', () => {

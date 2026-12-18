@@ -12,6 +12,7 @@ import { GUIDES, guideKeyFor } from './guides.js';
 import { ValidationError, createDataService, newId } from './data.js';
 import { createDefaultStorage } from './storage.js';
 import { barChart, lineChart, stackedBarChart } from './chart.js';
+import { confetti, countUp, enter, floatDelta, motionOK, pop } from './motion.js';
 import { pendingNotices } from './notify.js';
 import { limit } from './plan.js';
 import * as ui from './ui.js';
@@ -235,11 +236,44 @@ function render() {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
-  if (lastRoute !== r.key) {
+  const entered = lastRoute !== r.key;
+  if (entered) {
     window.scrollTo(0, 0);
     lastRoute = r.key;
   }
-  mountCharts(vm);
+  mountCharts(vm, { animate: entered || chartAnimate });
+  chartAnimate = false;
+  if (entered) playMotion(r.name, vm);
+}
+
+// ---- 動き（motion.js）：画面を開いたときと、記録を保存したあと ----
+
+let chartAnimate = false; // 期間を切り替えたときもグラフを描く動きを出す
+let firstHome = true; // アプリを開いて最初のホームだけ、数字を 0 から数え上げる
+let celebrate = null; // 保存した直後：{ before, delta, goalBefore }
+
+function playMotion(name, vm) {
+  if (!motionOK()) {
+    celebrate = null;
+    return;
+  }
+  enter(main);
+  if (name === 'home') {
+    const total = main.querySelector('[data-testid="total-medals"]');
+    if (celebrate) {
+      const c = celebrate;
+      celebrate = null;
+      countUp(total, { from: c.before, duration: 650 });
+      if (c.delta) floatDelta(main.querySelector('.hero'), `${ui.signed(c.delta)}枚`, c.delta > 0);
+      pop(total);
+      if (c.goalBefore === false && vm.goal?.achieved) setTimeout(confetti, 300);
+    } else if (firstHome) {
+      for (const id of ['total-medals', 'total-yen', 'month-medals', 'month-profit']) countUp(main.querySelector(`[data-testid="${id}"]`));
+    }
+    firstHome = false;
+  } else if (name === 'history' || name === 'review') {
+    for (const el of main.querySelectorAll('.tile-val, .stat-grid strong')) countUp(el, { duration: 550 });
+  }
 }
 
 function rerenderRecord() {
@@ -393,7 +427,8 @@ function refreshJudge() {
   if (res) res.innerHTML = ui.judgeResult(vm, judgeState);
 }
 
-function mountCharts(vm) {
+function mountCharts(vm, { animate = false } = {}) {
+  animate = animate && motionOK();
   const hosts = Object.fromEntries([...main.querySelectorAll('[data-chart]')].map((h) => [h.dataset.chart, h]));
   if (!Object.keys(hosts).length) return;
   const range = ui.RANGES.find((x) => x.id === chartState.range);
@@ -407,7 +442,7 @@ function mountCharts(vm) {
   if (hosts.medals) {
     lineChart(hosts.medals, {
       points: series.map((p) => ({ label: label(p.date), value: p.medals })),
-      format: (v) => `${ui.num(v)}枚`, ariaLabel: '貯メダル枚数の推移',
+      format: (v) => `${ui.num(v)}枚`, ariaLabel: '貯メダル枚数の推移', animate,
     });
   }
   if (hosts.monthly) {
@@ -415,7 +450,7 @@ function mountCharts(vm) {
       items: monthlySeries(data.stores, data.transactions, vm.thisMonth, 12).map((m) => ({
         label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, value: roundYen(m.profit, vm.method),
       })),
-      format: (v) => `${ui.signed(v)}円`, ariaLabel: '月別収支',
+      format: (v) => `${ui.signed(v)}円`, ariaLabel: '月別収支', animate,
     });
   }
   if (hosts.usage) {
@@ -426,7 +461,7 @@ function mountCharts(vm) {
         label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, values: [y(m.medalYen), m.cash], m,
       })),
       format: (it) => `${it.short}：引き落とし ${ui.num(it.m.medals)}枚（${ui.yen(y(it.m.medalYen))}）・現金 ${ui.num(it.m.cash)}円`,
-      ariaLabel: '月別の使った分（貯メダルの引き落とし・現金）',
+      ariaLabel: '月別の使った分（貯メダルの引き落とし・現金）', animate,
     });
   }
 }
@@ -697,7 +732,7 @@ const actions = {
     render();
   },
   'month-now': () => { historyState.month = monthOf(dateStr(new Date())); render(); },
-  range: (el) => { chartState.range = el.dataset.id; render(); },
+  range: (el) => { chartState.range = el.dataset.id; chartAnimate = true; render(); },
   'exchange-preset': (el) => {
     const input = document.getElementById('st-exchange');
     input.value = el.dataset.v;
@@ -856,7 +891,9 @@ async function saveRecord() {
     go('#/history');
     return;
   }
+  const before = buildVM();
   const rec = await data.addTransaction(input);
+  celebrate = { before: before.pf.totalMedals, delta: rec.medals, goalBefore: before.goal ? before.goal.achieved : null };
   const store = data.store(rec.storeId);
   const what = rec.medals ? `${ui.signed(rec.medals)}枚` : `${ui.signed(rec.cash)}円`;
   const message = !rec.medals && !rec.cash

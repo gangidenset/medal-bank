@@ -788,3 +788,67 @@ body[data-route="counter"] .toast { bottom: calc(76px + var(--safe-b)); }
 .month-today { font-size: 11px; font-weight: 800; color: var(--accent); background: transparent; border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; cursor: pointer; }
 .month-today { position: relative; }
 .month-today::before { content: ''; position: absolute; inset: -10px -14px; } /* タップしやすいよう当たり判定を広げる */
+
+/* ---- 動き（js/motion.js）。「動きを減らす」の設定では止める ---- */
+/* 画面を開いたとき、カードが上から順にふわっと出る */
+.content.enter > * { animation: rise .38s cubic-bezier(.2, .8, .2, 1) both; }
+.content.enter > :nth-child(2) { animation-delay: 40ms; }
+.content.enter > :nth-child(3) { animation-delay: 80ms; }
+.content.enter > :nth-child(4) { animation-delay: 120ms; }
+.content.enter > :nth-child(5) { animation-delay: 160ms; }
+.content.enter > :nth-child(6) { animation-delay: 200ms; }
+.content.enter > :nth-child(7) { animation-delay: 240ms; }
+.content.enter > :nth-child(n+8) { animation-delay: 280ms; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* グラフ：線を左から描く・棒が伸びる */
+.chart-svg.anim .chart-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s cubic-bezier(.3, .7, .3, 1) forwards; }
+.chart-svg.anim .chart-area { animation: fade-area .6s .4s both; }
+.chart-svg.anim .chart-end { animation: fade .3s .85s both; }
+.chart-svg.anim .chart-bar,
+.chart-svg.anim .chart-stack { transform-box: fill-box; transform-origin: 50% 100%; animation: grow .5s cubic-bezier(.2, .8, .2, 1) both; }
+.chart-svg.anim .chart-bar.neg { transform-origin: 50% 0; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes fade-area { from { opacity: 0; } to { opacity: .12; } }
+@keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+
+/* 保存したあと：総貯メダルが弾み、増えた枚数が浮かんで消える */
+.hero { position: relative; }
+.pop { transform-origin: left center; animation: pop .45s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.float-delta {
+  position: absolute; right: 18px; top: 16px;
+  padding: 3px 10px; border-radius: 999px; background: #fff; box-shadow: 0 4px 12px rgb(0 0 0 / 18%);
+  font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; pointer-events: none;
+  animation: float-up 1.6s ease-out forwards;
+}
+.float-delta.pos { color: #0f7a3d; }
+.float-delta.neg { color: #c81e1e; }
+@keyframes float-up {
+  0% { opacity: 0; transform: translateY(14px) scale(.8); }
+  15% { opacity: 1; transform: translateY(0) scale(1.08); }
+  25% { transform: translateY(0) scale(1); }
+  75% { opacity: 1; transform: translateY(-12px); }
+  100% { opacity: 0; transform: translateY(-26px); }
+}
+
+/* 目標達成の紙吹雪 */
+.confetti { position: fixed; inset: 0; z-index: 90; pointer-events: none; overflow: hidden; }
+.confetti i {
+  position: absolute; top: -16px; width: 8px; height: 14px; border-radius: 2px;
+  animation: confetti-fall 1.8s cubic-bezier(.25, .6, .4, 1) forwards;
+}
+@keyframes confetti-fall {
+  from { transform: translate(0, 0) rotate(0); opacity: 1; }
+  to { transform: translate(var(--drift), 105vh) rotate(var(--spin)); opacity: .9; }
+}
+
+/* 押したときの手ごたえ */
+.chip, .month-today, .seg2 button, .segmented a { transition: transform .08s; }
+.chip:active, .month-today:active, .seg2 button:active, .segmented a:active { transform: scale(.95); }
+
+@media (prefers-reduced-motion: reduce) {
+  .content.enter > *, .chart-svg.anim *, .pop, .float-delta, .confetti { animation: none !important; }
+  .chart-svg.anim .chart-line { stroke-dasharray: none; stroke-dashoffset: 0; }
+  .float-delta, .confetti { display: none; }
+}
