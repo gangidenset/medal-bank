@@ -286,9 +286,6 @@ export function forecast(stores, transactions, today, { horizons = [3, 6, 12], m
 
 // ---- 使った分（貯メダルの引き落とし・現金） ----
 
-/** 「使った」に数えない記録：換金（資産の形が変わるだけ）・店舗移動（置き場所が変わるだけ） */
-const NOT_USAGE = new Set(['exchange', 'transfer']);
-
 /** 記録 1件で使った現金（円）。現金投資を入れていればその額、なければ現金のマイナス分 */
 export function cashSpent(t) {
   const inv = t.detail?.investment;
@@ -296,12 +293,12 @@ export function cashSpent(t) {
   return t.cash < 0 ? -t.cash : 0;
 }
 
-/** 記録 1件の貯メダルの引き落とし（枚、プラスの数）。再プレイ・引き出しで減った分 */
-export const medalsUsed = (t) => (NOT_USAGE.has(t.type) || !(t.medals < 0) ? 0 : -t.medals);
+/** 記録 1件の貯メダルの引き落とし（枚、プラスの数）。「貯メダル引き出し」の記録だけを数える */
+export const medalsUsed = (t) => (t.type === 'withdraw' ? Math.abs(t.medals) : 0);
 
 /**
  * 使った分の集計。
- * - 引き落とし：貯メダルが減った記録（遊技結果のマイナス・貯メダル引き出しなど。換金・店舗移動は除く）
+ * - 引き落とし：「貯メダル引き出し」の記録（遊技結果のマイナス・換金・店舗移動・残高の修正は数えない）
  * - 現金：現金投資（なければ現金のマイナス分）
  */
 export function usageSummary(stores, transactions) {
