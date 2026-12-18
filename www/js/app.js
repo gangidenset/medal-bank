@@ -3,7 +3,7 @@
 
 import {
   addDays, addMonths, applySign, dailySeries, dateStr, firstDate, forecast, goalProgress,
-  monthOf, monthStats, monthlySeries, playMinutes, portfolio, roundYen, summarize, timeStr, typeLabel, workStats, yenPerMedal,
+  monthOf, monthStats, monthlySeries, monthlyUsage, playMinutes, portfolio, roundYen, summarize, timeStr, typeLabel, workStats, yenPerMedal,
 } from './calculation.js';
 import { diagnose, guessMachineType } from './analysis.js';
 import { PRIORS, judge } from './judge.js';
@@ -11,7 +11,7 @@ import { SPEC_FIELDS, allMachines, normalizeSpec } from './machines.js';
 import { GUIDES, guideKeyFor } from './guides.js';
 import { ValidationError, createDataService, newId } from './data.js';
 import { createDefaultStorage } from './storage.js';
-import { barChart, lineChart } from './chart.js';
+import { barChart, lineChart, stackedBarChart } from './chart.js';
 import { pendingNotices } from './notify.js';
 import { limit } from './plan.js';
 import * as ui from './ui.js';
@@ -422,6 +422,17 @@ function mountCharts(vm) {
         label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, value: roundYen(m.profit, vm.method),
       })),
       format: (v) => `${ui.signed(v)}円`, ariaLabel: '月別収支',
+    });
+  }
+  if (hosts.usage) {
+    const y = (v) => roundYen(v, vm.method);
+    stackedBarChart(hosts.usage, {
+      series: [{ name: '貯メダルの引き落とし', cls: 'medal' }, { name: '現金', cls: 'cash' }],
+      items: monthlyUsage(data.stores, data.transactions, vm.thisMonth, 12).map((m) => ({
+        label: ui.monthLabel(m.month), short: `${Number(m.month.slice(5))}月`, values: [y(m.medalYen), m.cash], m,
+      })),
+      format: (it) => `${it.short}：引き落とし ${ui.num(it.m.medals)}枚（${ui.yen(y(it.m.medalYen))}）・現金 ${ui.num(it.m.cash)}円`,
+      ariaLabel: '月別の使った分（貯メダルの引き落とし・現金）',
     });
   }
 }

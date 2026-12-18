@@ -754,3 +754,17 @@ body[data-route="counter"] .toast { bottom: calc(76px + var(--safe-b)); }
 .rv-row strong { overflow-wrap: anywhere; }
 .rv-row small { font-size: 13px; font-weight: 700; }
 .review-link { text-align: center; }
+
+/* 使った分のグラフ（貯メダルの引き落とし・現金） */
+:root { --viz-medal: var(--accent); --viz-cash: #b7860b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --viz-cash: #d28e05; } }
+:root[data-theme="dark"] { --viz-cash: #d28e05; }
+.chart-stack.medal { fill: var(--viz-medal); }
+.chart-stack.cash { fill: var(--viz-cash); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.chart-legend i.medal { background: var(--viz-medal); }
+.chart-legend i.cash { background: var(--viz-cash); }
+[data-chart="usage"] .chart-tip { white-space: normal; max-width: 100%; top: -14px; }
+.usage-table td:first-child { text-align: left; }
