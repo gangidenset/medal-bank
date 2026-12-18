@@ -893,3 +893,21 @@ body[data-route="counter"] .toast { bottom: calc(76px + var(--safe-b)); }
 @keyframes ask-in { from { opacity: 0; transform: translateY(10px) scale(.94); } to { opacity: 1; transform: none; } }
 @keyframes ask-out { to { opacity: 0; transform: scale(.96); } }
 @media (prefers-reduced-motion: reduce) { .ask, .ask-backdrop, .ask-layer.closing .ask, .ask-layer.closing .ask-backdrop { animation: none; } }
+
+/* ---- 立ち回り診断：タイプ診断・次回のおすすめ ---- */
+.diag-profile {
+  margin: 0 0 12px; padding: 14px 16px; border-radius: 16px; color: #fff;
+  background: linear-gradient(140deg, var(--hero-1), var(--hero-2));
+  box-shadow: 0 6px 18px rgb(59 47 192 / 22%);
+}
+.diag-profile-label { font-size: 12px; font-weight: 800; letter-spacing: .04em; opacity: .85; }
+.diag-profile-text { margin: 4px 0 6px; font-size: 17px; line-height: 1.5; font-weight: 700; }
+.diag-profile-text strong { font-size: 19px; font-weight: 900; }
+.diag-profile ul { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 3px; }
+.diag-profile li { font-size: 12.5px; line-height: 1.5; opacity: .9; }
+.diag-advice { margin-top: 12px; padding: 14px 16px; border-radius: 16px; background: color-mix(in srgb, var(--gold) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent); }
+.diag-advice-title { font-size: 15px; font-weight: 800; margin-bottom: 8px; }
+.diag-advice ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 8px; }
+.diag-advice li { font-size: 15px; line-height: 1.45; }
+.diag-advice li strong { display: block; }
+.diag-advice li span { display: block; font-size: 12.5px; color: var(--muted); }

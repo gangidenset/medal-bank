@@ -2,7 +2,7 @@
 
 import { TX_TYPES, addMonths, applySign, medalsToYen, monthlyUsage, perHour, playMinutes, roundYen, txProfit, typeLabel, yenPerMedal } from './calculation.js';
 import { can, limit, planLabel } from './plan.js';
-import { MACHINE_TYPES, guessMachineType } from './analysis.js';
+import { MACHINE_TYPES, PROFILE_MIN, guessMachineType } from './analysis.js';
 import { evaluateMedals, formatExpr } from './calc.js';
 
 // ---- 表示の整形 ----
@@ -613,9 +613,21 @@ export function diagnosisView(vm, st) {
       </div>
       <div class="card" data-testid="diag-insights">
         <h2 class="card-title">あなたの傾向</h2>
+        ${d.profile ? `
+          <div class="diag-profile" data-testid="diag-profile">
+            <div class="diag-profile-label">🔍 分析結果</div>
+            <p class="diag-profile-text">あなたは<strong>『${esc(d.profile.type)}』</strong>です。</p>
+            <ul>${d.profile.reasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+          </div>`
+          : `<p class="hint">記録が${PROFILE_MIN}回たまると、あなたのタイプを診断します（あと${PROFILE_MIN - o.count}回）。</p>`}
         ${d.insights.length
           ? `<ul class="insights">${d.insights.map((i) => `<li class="${i.tone}"><strong>${esc(i.text)}</strong>${i.detail ? `<span>${esc(i.detail)}</span>` : ''}</li>`).join('')}</ul>`
           : '<p class="muted">記録が増えると、得意・苦手な傾向を表示します（同じ条件で3回以上が目安）。</p>'}
+        ${d.advice.length ? `
+          <div class="diag-advice" data-testid="diag-advice">
+            <div class="diag-advice-title">💡 次に打つときのおすすめ</div>
+            <ol>${d.advice.map((a) => `<li><strong>${esc(a.text)}</strong><span>${esc(a.why)}</span></li>`).join('')}</ol>
+          </div>` : ''}
       </div>
       ${groupTable('機種タイプ別', d.byType, method, { id: 'diag-type', note: '機種タイプは記録画面で選べます（ジャグラー等は機種名から自動で判定）。' })}
       ${groupTable('機種別', d.byMachine.slice(0, 10), method, { id: 'diag-machine' })}

@@ -19,6 +19,7 @@ test('立ち回り診断：勝率・平均収支・時給と、得意/苦手の�
   await expect(page.getByTestId('diag-hourly')).toHaveText('-1,090円'); // -24,000円 ÷ 22時間
   const insights = page.getByTestId('diag-insights');
   await expect(insights).toContainText('あなたはスマスロよりAタイプの方が明らかに成績が良いです。');
+  await expect(page.getByTestId('diag-profile')).toContainText(/あなたは『.+タイプ』です。/);
   await expect(insights).toContainText('土曜日の収支が −86,000円 です。');
   await expect(insights).toContainText('18時以降から打ち始めた場合の勝率が 0.0% です。');
   await expect(page.getByTestId('diag-type')).toContainText('Aタイプ');

@@ -112,3 +112,30 @@ test('大勝ち・大負け・連勝・連敗・一番の落ち込み', () => {
   assert.deepEqual(r.drawdown, { amount: 56000, from: '2026-10-07', to: '2026-10-17' });
   assert.equal(diagnose([A], []).records, null);
 });
+
+test('タイプ診断と次回のおすすめ（台番・時間・差枚だけの記録から）', () => {
+  const s = (date, medals, time, no) => play(date, medals, { time, machineNumber: no, detail: { minutes: 120 } });
+  const txs = [
+    s('2026-10-07', 1500, '19:30', '281'), // 7のつく日：+30,000
+    s('2026-10-17', 1200, '19:30', '282'), // +24,000
+    s('2026-10-27', 1000, '19:30', '283'), // +20,000
+    s('2026-10-02', 200, '21:00', '284'),
+    s('2026-10-03', -1500, '22:30', '285'), // 22時以降まで打った日は負け
+    s('2026-10-04', 250, '21:00', '286'),
+    s('2026-10-05', -1200, '22:45', '288'),
+    s('2026-10-09', -1300, '23:00', '289'),
+    s('2026-10-10', 150, '19:00', '290'),
+  ];
+  const d = diagnose([A], txs);
+  assert.equal(d.profile.type, '7のつく日に強い短期決戦タイプ');
+  assert.equal(d.profile.text, 'あなたは『7のつく日に強い短期決戦タイプ』です。');
+  assert.ok(d.profile.reasons.some((x) => x.startsWith('7のつく日：3回・勝率 100.0%')), d.profile.reasons.join('\n'));
+  assert.ok(d.profile.reasons.some((x) => x.startsWith('コツコツ勝ってドカンと負ける：')), d.profile.reasons.join('\n'));
+  assert.deepEqual(d.advice.map((a) => a.text), ['7のつく日に打つ', '20時までにやめる', '負けが 14,000円を超えたらやめる']);
+});
+
+test('記録が5回未満ならタイプ診断・おすすめは出さない', () => {
+  const d = diagnose([A], [play('2026-10-01', 100), play('2026-10-02', -100), play('2026-10-03', 100), play('2026-10-04', 100)]);
+  assert.equal(d.profile, null);
+  assert.deepEqual(d.advice, []);
+});

@@ -60,6 +60,33 @@ export const GAME_BANDS = [
 ];
 const gameBandOf = (g) => (!(g > 0) ? null : g < 1000 ? 'few' : g < 3000 ? 'mid' : 'many');
 
+/** やめた時刻（記録の時刻）で分ける */
+export const END_BANDS = [
+  { id: 'early', label: '20時まで', limit: '20時まで' },
+  { id: 'late', label: '20〜22時', limit: '22時まで' },
+  { id: 'close', label: '22時以降', limit: null },
+];
+const endBandOf = (time) => {
+  if (!/^\d{2}:\d{2}$/.test(time ?? '')) return null;
+  const h = Number(time.slice(0, 2));
+  if (h < 6) return 'close'; // 日付をまたいだ
+  return h < 20 ? 'early' : h < 22 ? 'late' : 'close';
+};
+
+/** 台番の末尾（数字で終わらない台番は null） */
+const numberDigit = (n) => {
+  const m = String(n ?? '').trim().match(/(\d)$/);
+  return m ? Number(m[1]) : null;
+};
+
+/** 勝った日・負けた日の平均 */
+function winLossBalance(items) {
+  const wins = items.filter((i) => i.profit > 0.5);
+  const losses = items.filter((i) => i.profit < -0.5);
+  const avg = (l) => (l.length ? l.reduce((a, i) => a + i.profit, 0) / l.length : 0);
+  return { wins: wins.length, losses: losses.length, avgWin: avg(wins), avgLoss: avg(losses) };
+}
+
 const orderBy = (bands) => (a, b) => bands.findIndex((x) => x.id === a.key) - bands.findIndex((x) => x.id === b.key);
 
 /**
@@ -165,9 +192,139 @@ export function diagnose(stores, transactions, { from = '0000-00-00', to = '9999
   const ev = items.filter((i) => i.t.detail?.expectedValue != null);
   const evSum = ev.reduce((a, i) => a + i.t.detail.expectedValue, 0);
   const evActual = ev.reduce((a, i) => a + i.profit, 0);
-  const result = { overall, byType, byMachine, byWeekday, byBand, byStore, byHigh, byLength, byGames, records: records(items), sessions: items.map((i) => i.t), ev: { count: ev.length, sum: evSum, actual: evActual } };
+  // タイプ診断・次回のおすすめで使う（表には出さない）
+  const byDigit = groupBy(items, (i) => numberDigit(i.t.machineNumber), (k) => `末尾${k}`);
+  const byDayDigit = groupBy(items, (i) => Number(i.t.date.slice(8, 10)) % 10, (k) => `${k}のつく日`);
+  const byEnd = groupBy(items, (i) => endBandOf(i.t.time), (k) => END_BANDS.find((b) => b.id === k).label).sort(orderBy(END_BANDS));
+  const result = {
+    overall, byType, byMachine, byWeekday, byBand, byStore, byHigh, byLength, byGames, byDigit, byDayDigit, byEnd,
+    balance: winLossBalance(items),
+    records: records(items), sessions: items.map((i) => i.t), ev: { count: ev.length, sum: evSum, actual: evActual },
+  };
   result.insights = buildInsights(result);
+  result.profile = buildProfile(result);
+  result.advice = buildAdvice(result);
   return result;
+}
+
+// ---- タイプ診断・次回のおすすめ ----
+
+export const PROFILE_MIN = 5; // タイプ診断に必要な稼働の回数
+const BAND_SHORT = { morning: '午前', day: '昼', night: '夜' };
+
+/**
+ * 「得意な条件」の候補。全体の平均より 1回あたり 3,000円以上よく、プラスで、3回以上あるもの。
+ * kind: どの切り口か（おすすめの言い回しに使う）
+ */
+function strengths(r) {
+  const base = r.overall.avgProfit;
+  const cands = [
+    ...r.byDayDigit.map((g) => ({ ...g, kind: 'day', name: `${g.key}のつく日に強い`, todo: `${g.key}のつく日に打つ` })),
+    ...r.byDigit.map((g) => ({ ...g, kind: 'digit', name: `末尾${g.key}に強い`, todo: `末尾${g.key}の台を狙う` })),
+    ...r.byWeekday.map((g) => ({ ...g, kind: 'weekday', name: `${g.label}日に強い`, todo: `${g.label}日に打つ` })),
+    ...r.byBand.map((g) => ({ ...g, kind: 'band', name: `${BAND_SHORT[g.key]}スタートに強い`, todo: `${BANDS.find((b) => b.id === g.key).phrase}から打ち始める` })),
+    ...(r.byStore.length > 1 ? r.byStore.map((g) => ({ ...g, kind: 'store', name: `「${g.label}」に強い`, todo: `「${g.label}」で打つ` })) : []),
+  ];
+  return cands
+    .filter((g) => g.count >= MIN_SAMPLES && g.profit > 0 && g.avgProfit - base >= 3000)
+    .sort((a, b) => b.avgProfit - a.avgProfit);
+}
+
+/** 苦手な条件（1回平均がマイナスで、全体より 3,000円以上悪い） */
+function weaknesses(r) {
+  const base = r.overall.avgProfit;
+  const cands = [
+    ...r.byDayDigit.map((g) => ({ ...g, todo: `${g.key}のつく日は休む` })),
+    ...r.byDigit.map((g) => ({ ...g, todo: `末尾${g.key}の台は避ける` })),
+    ...r.byWeekday.map((g) => ({ ...g, todo: `${g.label}日は休む` })),
+    ...r.byBand.map((g) => ({ ...g, todo: `${BANDS.find((b) => b.id === g.key).phrase}からは打ち始めない` })),
+    ...(r.byStore.length > 1 ? r.byStore.map((g) => ({ ...g, todo: `「${g.label}」は控える` })) : []),
+  ];
+  return cands
+    .filter((g) => g.count >= MIN_SAMPLES && g.avgProfit < 0 && base - g.avgProfit >= 3000)
+    .sort((a, b) => a.avgProfit - b.avgProfit);
+}
+
+/** 打ち方（稼働時間・勝ち負けのバランス）から決まる「〇〇タイプ」 */
+function style(r) {
+  const { overall: o, balance: b } = r;
+  const timed = r.byLength.reduce((a, g) => a + g.count, 0);
+  const avgMin = timed >= MIN_SAMPLES ? o.minutes / timed : null;
+  const out = [];
+  if (b.wins >= 2 && b.losses >= 2) {
+    const lossSize = -b.avgLoss;
+    if (b.avgWin * 1.5 <= lossSize) {
+      out.push({ name: 'コツコツ勝ってドカンと負ける', why: `勝った日の平均 ${yenText(b.avgWin)}／負けた日の平均 ${yenText(b.avgLoss)}` });
+    } else if (lossSize * 1.5 <= b.avgWin && o.winRate < 50) {
+      out.push({ name: '一撃で取り返す', why: `勝率 ${rateText(o.winRate)}・勝った日の平均 ${yenText(b.avgWin)}／負けた日の平均 ${yenText(b.avgLoss)}` });
+    } else if (o.winRate >= 60) {
+      out.push({ name: '安定して勝てる', why: `勝率 ${rateText(o.winRate)}（${o.wins}勝${o.losses}敗）` });
+    }
+  }
+  if (avgMin != null) {
+    const h = `1回平均 ${Math.floor(avgMin / 60)}時間${String(Math.round(avgMin % 60)).padStart(2, '0')}分`;
+    if (avgMin < 150) out.push({ name: '短期決戦', why: h });
+    else if (avgMin >= 300) out.push({ name: '長時間粘り', why: h });
+  }
+  return out;
+}
+
+/**
+ * タイプ診断：「あなたは『7のつく日に強い短期決戦タイプ』です。」
+ * 稼働が PROFILE_MIN 回未満なら null。
+ */
+export function buildProfile(r) {
+  if (r.overall.count < PROFILE_MIN) return null;
+  const s = strengths(r)[0];
+  const st = style(r);
+  // 長さのタイプ（短期決戦・長時間粘り）は「〇〇に強い」とつなげやすいので優先する
+  const main = st.find((x) => x.name === '短期決戦' || x.name === '長時間粘り') ?? st[0];
+  let type;
+  if (s && main) type = `${s.name}${main.name}`;
+  else if (s) type = s.name;
+  else if (main) type = main.name;
+  else type = r.overall.profit >= 0 ? 'バランス型' : '模索中';
+  const reasons = [];
+  if (s) reasons.push(`${s.label}：${s.count}回・勝率 ${rateText(s.winRate)}・1回平均 ${yenText(s.avgProfit)}（全体は ${yenText(r.overall.avgProfit)}）`);
+  for (const x of st) reasons.push(`${x.name}：${x.why}`);
+  if (!reasons.length) reasons.push(`${r.overall.count}回・勝率 ${rateText(r.overall.winRate)}・収支 ${yenText(r.overall.profit)}。はっきりした得意・苦手はまだ見えていません。`);
+  return { type: `${type}タイプ`, text: `あなたは『${type}タイプ』です。`, reasons };
+}
+
+/** 次に打つときのおすすめ（最大 4つ）。{ text, why } */
+export function buildAdvice(r) {
+  if (r.overall.count < PROFILE_MIN) return [];
+  const out = [];
+  const seen = new Set();
+  const add = (text, why) => {
+    if (out.length < 4 && !seen.has(text)) {
+      seen.add(text);
+      out.push({ text, why });
+    }
+  };
+  for (const g of strengths(r).slice(0, 2)) add(g.todo, `${g.label}：${g.count}回・1回平均 ${yenText(g.avgProfit)}`);
+  // やめる時間：遅くまで打った日が負けていて、早くやめた日のほうが良い
+  const ends = r.byEnd.filter((g) => g.count >= MIN_SAMPLES);
+  if (ends.length >= 2) {
+    const last = ends[ends.length - 1];
+    const better = ends.slice(0, -1).sort((a, b) => b.avgProfit - a.avgProfit)[0];
+    if (last.avgProfit < 0 && better.avgProfit > last.avgProfit) {
+      add(`${END_BANDS.find((x) => x.id === better.key).limit}にやめる`, `${last.label}にやめた日：1回平均 ${yenText(last.avgProfit)}`);
+    }
+  }
+  // 稼働時間：長く打った日が負けている
+  const lens = r.byLength.filter((g) => g.count >= MIN_SAMPLES);
+  if (lens.length >= 2 && lens[lens.length - 1].key === 'long' && lens[lens.length - 1].avgProfit < 0 && lens[0].avgProfit > lens[lens.length - 1].avgProfit) {
+    add('5時間以内で切り上げる', `5時間以上打った日：1回平均 ${yenText(lens[lens.length - 1].avgProfit)}`);
+  }
+  // 負けが大きい：勝った日の平均くらいの負けで切り上げる
+  const b = r.balance;
+  if (b.wins >= 2 && b.losses >= 2 && b.avgWin * 1.5 <= -b.avgLoss) {
+    const stop = Math.max(1000, Math.round(b.avgWin / 1000) * 1000);
+    add(`負けが ${stop.toLocaleString('ja-JP')}円を超えたらやめる`, `負けた日の平均が ${yenText(b.avgLoss)} と、勝った日の平均（${yenText(b.avgWin)}）より大きいため`);
+  }
+  for (const g of weaknesses(r).slice(0, 2)) add(g.todo, `${g.label}：${g.count}回・1回平均 ${yenText(g.avgProfit)}`);
+  return out;
 }
 
 const yenText = (v) => `${v > 0 ? '+' : v < 0 ? '−' : '±'}${Math.abs(Math.round(v)).toLocaleString('ja-JP')}円`;
