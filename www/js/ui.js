@@ -565,6 +565,25 @@ function groupTable(title, rows, method, { id, hourly = true, note = '' } = {}) 
     </div>`;
 }
 
+/** 大勝ち・大負け・連勝・連敗・一番の落ち込み */
+function recordsCard(r, method) {
+  if (!r) return '';
+  const y = (v) => `${signed(roundYen(v, method))}円`;
+  const when = (x) => (x ? `${dayLabel(x.date)}${x.machine ? `・${esc(x.machine)}` : ''}` : '');
+  const now = r.current ? `今 ${r.current.count}${r.current.kind === 'win' ? '連勝中' : '連敗中'}` : '';
+  return `
+    <div class="card" data-testid="diag-records">
+      <h2 class="card-title">大勝ち・大負け・連勝・連敗</h2>
+      <div class="stat-grid">
+        <div><span>一番の大勝ち</span><strong class="pos" data-testid="rec-best">${r.best ? y(r.best.profit) : '−'}</strong><small>${when(r.best)}</small></div>
+        <div><span>一番の大負け</span><strong class="neg" data-testid="rec-worst">${r.worst ? y(r.worst.profit) : '−'}</strong><small>${when(r.worst)}</small></div>
+        <div><span>最長の連勝</span><strong data-testid="rec-win">${r.maxWin}連勝</strong><small>${r.maxWin ? `${dayLabel(r.maxWinEnd)}まで` : ''}${r.current?.kind === 'win' ? `・${now}` : ''}</small></div>
+        <div><span>最長の連敗</span><strong data-testid="rec-lose">${r.maxLose}連敗</strong><small>${r.maxLose ? `${dayLabel(r.maxLoseEnd)}まで` : ''}${r.current?.kind === 'lose' ? `・${now}` : ''}</small></div>
+      </div>
+      ${r.drawdown.amount > 0.5 ? `<p class="hint" data-testid="rec-drawdown">一番の落ち込み：<strong class="neg">${y(-r.drawdown.amount)}</strong>（収支の累計が一番高かった ${r.drawdown.from ? dayLabel(r.drawdown.from) : '最初'} から ${dayLabel(r.drawdown.to)} までに減った額）</p>` : ''}
+    </div>`;
+}
+
 export function diagnosisView(vm, st) {
   const { method } = vm;
   const head = `${topbar('履歴')}<div class="content">${historyTabs('diagnosis')}`;
@@ -599,6 +618,9 @@ export function diagnosisView(vm, st) {
       ${groupTable('機種別', d.byMachine.slice(0, 10), method, { id: 'diag-machine' })}
       ${groupTable('曜日別', d.byWeekday, method, { id: 'diag-weekday', hourly: false })}
       ${groupTable('打ち始めの時間帯別', d.byBand, method, { id: 'diag-band', note: '開始時刻を入れた記録だけで集計します。' })}
+      ${groupTable('稼働時間の長さ別', d.byLength, method, { id: 'diag-length', note: '開始・終了時刻を入れた記録だけで集計します。' })}
+      ${groupTable('回したゲーム数別', d.byGames, method, { id: 'diag-games', note: 'ゲーム数を入れた記録だけで集計します。' })}
+      ${recordsCard(d.records, method)}
       ${groupTable('実戦カウンターの推定別', d.byHigh, method, { id: 'diag-high', note: '小役カウンターから「この台の結果を記録する」で記録した台の、設定4以上の可能性ごとの成績です。' })}
       ${vm.data.stores.length > 1 ? groupTable('店舗別', d.byStore, method, { id: 'diag-store' }) : ''}
       ${workCard(vm.work(d.sessions), method, '時給・期待値')}

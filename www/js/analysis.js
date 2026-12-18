@@ -44,6 +44,61 @@ export const HIGH_BANDS = [
 ];
 const highBandOf = (h) => (h == null ? null : h >= 60 ? 'high' : h >= 30 ? 'mid' : 'low');
 
+/** 稼働時間の長さ（分）で分ける */
+export const LENGTH_BANDS = [
+  { id: 'short', label: '2時間未満', phrase: '2時間未満' },
+  { id: 'mid', label: '2〜5時間', phrase: '2〜5時間' },
+  { id: 'long', label: '5時間以上', phrase: '5時間以上' },
+];
+const lengthBandOf = (m) => (!(m > 0) ? null : m < 120 ? 'short' : m < 300 ? 'mid' : 'long');
+
+/** 回したゲーム数で分ける */
+export const GAME_BANDS = [
+  { id: 'few', label: '1,000G未満', phrase: '1,000G未満' },
+  { id: 'mid', label: '1,000〜3,000G', phrase: '1,000〜3,000G' },
+  { id: 'many', label: '3,000G以上', phrase: '3,000G以上' },
+];
+const gameBandOf = (g) => (!(g > 0) ? null : g < 1000 ? 'few' : g < 3000 ? 'mid' : 'many');
+
+const orderBy = (bands) => (a, b) => bands.findIndex((x) => x.id === a.key) - bands.findIndex((x) => x.id === b.key);
+
+/**
+ * 大勝ち・大負け・連勝・連敗・一番の落ち込み（古い順に並べた稼働から）。
+ * ±0 の稼働は連勝・連敗のどちらも止める。
+ * drawdown：それまでの収支の累計の一番高いところから、その後どこまで下がったか。
+ */
+export function records(items) {
+  const list = [...items].sort((a, b) => (a.t.date + (a.t.time || '')).localeCompare(b.t.date + (b.t.time || '')));
+  if (!list.length) return null;
+  let best = null;
+  let worst = null;
+  const streak = { win: 0, lose: 0, maxWin: 0, maxLose: 0, maxWinEnd: null, maxLoseEnd: null };
+  let cum = 0;
+  let peak = 0;
+  let peakDate = null;
+  const dd = { amount: 0, from: null, to: null };
+  for (const i of list) {
+    if (i.profit > 0.5 && (!best || i.profit > best.profit)) best = i;
+    if (i.profit < -0.5 && (!worst || i.profit < worst.profit)) worst = i;
+    if (i.profit > 0.5) { streak.win++; streak.lose = 0; } else if (i.profit < -0.5) { streak.lose++; streak.win = 0; } else { streak.win = 0; streak.lose = 0; }
+    if (streak.win > streak.maxWin) { streak.maxWin = streak.win; streak.maxWinEnd = i.t.date; }
+    if (streak.lose > streak.maxLose) { streak.maxLose = streak.lose; streak.maxLoseEnd = i.t.date; }
+    cum += i.profit;
+    if (cum > peak) { peak = cum; peakDate = i.t.date; }
+    if (peak - cum > dd.amount) { dd.amount = peak - cum; dd.from = peakDate; dd.to = i.t.date; }
+  }
+  const pick = (i) => (i ? { date: i.t.date, machine: i.t.machine || '', profit: i.profit } : null);
+  const now = streak.win ? { kind: 'win', count: streak.win } : streak.lose ? { kind: 'lose', count: streak.lose } : null;
+  return {
+    best: pick(best),
+    worst: pick(worst),
+    maxWin: streak.maxWin, maxWinEnd: streak.maxWinEnd,
+    maxLose: streak.maxLose, maxLoseEnd: streak.maxLoseEnd,
+    current: now,
+    drawdown: dd,
+  };
+}
+
 /** 遊技の記録（＝1回の稼働）だけを対象にする */
 export const isSession = (t) => t.type === 'play';
 
@@ -105,10 +160,12 @@ export function diagnose(stores, transactions, { from = '0000-00-00', to = '9999
   const byStore = groupBy(items, (i) => i.t.storeId, (k) => storeMap.get(k).name).sort(byProfit);
   const byHigh = groupBy(items, (i) => highBandOf(i.t.detail?.high), (k) => HIGH_BANDS.find((b) => b.id === k).label)
     .sort((a, b) => HIGH_BANDS.findIndex((x) => x.id === a.key) - HIGH_BANDS.findIndex((x) => x.id === b.key));
+  const byLength = groupBy(items, (i) => lengthBandOf(i.minutes), (k) => LENGTH_BANDS.find((b) => b.id === k).label).sort(orderBy(LENGTH_BANDS));
+  const byGames = groupBy(items, (i) => gameBandOf(i.games), (k) => GAME_BANDS.find((b) => b.id === k).label).sort(orderBy(GAME_BANDS));
   const ev = items.filter((i) => i.t.detail?.expectedValue != null);
   const evSum = ev.reduce((a, i) => a + i.t.detail.expectedValue, 0);
   const evActual = ev.reduce((a, i) => a + i.profit, 0);
-  const result = { overall, byType, byMachine, byWeekday, byBand, byStore, byHigh, sessions: items.map((i) => i.t), ev: { count: ev.length, sum: evSum, actual: evActual } };
+  const result = { overall, byType, byMachine, byWeekday, byBand, byStore, byHigh, byLength, byGames, records: records(items), sessions: items.map((i) => i.t), ev: { count: ev.length, sum: evSum, actual: evActual } };
   result.insights = buildInsights(result);
   return result;
 }
@@ -118,7 +175,7 @@ const hourText = (g) => (g.hourly == null ? '' : `・時給 ${yenText(g.hourly)}
 const rateText = (r) => `${(Math.round(r * 10) / 10).toFixed(1)}%`;
 
 /** 診断のコメント。tone: good（得意）/ bad（苦手・注意）/ info */
-export function buildInsights({ overall, byType, byMachine, byWeekday, byBand, byHigh = [], ev }) {
+export function buildInsights({ overall, byType, byMachine, byWeekday, byBand, byHigh = [], byLength = [], byGames = [], ev }) {
   const out = [];
   if (overall.count < MIN_SAMPLES) return out;
   const enough = (list) => list.filter((g) => g.count >= MIN_SAMPLES);
@@ -180,6 +237,30 @@ export function buildInsights({ overall, byType, byMachine, byWeekday, byBand, b
       detail: `可能性が高い台：${yenText(hi.profit)}（${hi.count}回）／低い台：${yenText(lo.profit)}（${lo.count}回）。低い台は早めに見切ると成績が上がります。`,
     });
   }
+
+  // 稼働時間・G数の長さ：長いほうで負け、短いほうで勝っているとき
+  const lengthNote = (list, bands, unit) => {
+    const ok = enough(list);
+    if (ok.length < 2) return;
+    const shortest = ok[0];
+    const longest = ok[ok.length - 1];
+    const phrase = (g) => bands.find((b) => b.id === g.key).phrase;
+    if (longest.avgProfit < 0 && shortest.avgProfit > longest.avgProfit) {
+      out.push({
+        tone: 'bad',
+        text: `${phrase(longest)}${unit}日は 1回平均 ${yenText(longest.avgProfit)} です。長く打つほど成績が下がっています。`,
+        detail: `${phrase(shortest)}：平均 ${yenText(shortest.avgProfit)}（${shortest.count}回）／${phrase(longest)}：平均 ${yenText(longest.avgProfit)}（${longest.count}回）`,
+      });
+    } else if (longest.avgProfit > 0 && longest.avgProfit > shortest.avgProfit && shortest.avgProfit < 0) {
+      out.push({
+        tone: 'good',
+        text: `${phrase(longest)}${unit}日のほうが成績が良いです。短く切り上げた日は 1回平均 ${yenText(shortest.avgProfit)} です。`,
+        detail: `${phrase(shortest)}：${shortest.count}回／${phrase(longest)}：平均 ${yenText(longest.avgProfit)}（${longest.count}回）`,
+      });
+    }
+  };
+  lengthNote(byLength, LENGTH_BANDS, '打った');
+  lengthNote(byGames, GAME_BANDS, '回した');
 
   if (overall.hourly != null && overall.minutes >= 600 && overall.hourly < 0) {
     out.push({ tone: 'bad', text: `時給換算が ${yenText(overall.hourly)} です。打つほど負けている状態です。`, detail: '打つ時間を減らすか、時給がプラスの機種・時間帯に絞ると負けが減ります。' });

@@ -71,3 +71,44 @@ test('実戦カウンターの推定（設定4以上の%）別の成績と、低
   assert.deepEqual(d.byHigh.map((g) => [g.key, g.count]), [['high', 2], ['mid', 1], ['low', 2]]);
   assert.ok(d.insights.some((i) => i.text === '設定4以上の可能性が低い台で −42,000円 負けています。'), d.insights.map((i) => i.text).join('\n'));
 });
+
+test('稼働時間・G数の長さ別の成績と、長く打つほど負けているときのコメント', () => {
+  const txs = [
+    play('2026-11-01', 500, { detail: { minutes: 90, games: 600 } }),
+    play('2026-11-02', 300, { detail: { minutes: 100, games: 700 } }),
+    play('2026-11-03', -100, { detail: { minutes: 60, games: 400 } }),
+    play('2026-11-04', -1500, { detail: { minutes: 420, games: 4000 } }),
+    play('2026-11-05', -800, { detail: { minutes: 360, games: 3500 } }),
+    play('2026-11-06', 200, { detail: { minutes: 330, games: 3200 } }),
+    play('2026-11-07', 100, { detail: { minutes: 180 } }), // G数なし
+    play('2026-11-08', 100), // 時間なし
+  ];
+  const d = diagnose([A], txs);
+  assert.deepEqual(d.byLength.map((g) => [g.key, g.count]), [['short', 3], ['mid', 1], ['long', 3]]);
+  assert.deepEqual(d.byGames.map((g) => [g.key, g.count]), [['few', 3], ['many', 3]]);
+  const texts = d.insights.map((i) => i.text);
+  assert.ok(texts.includes('5時間以上打った日は 1回平均 −14,000円 です。長く打つほど成績が下がっています。'), texts.join('\n'));
+  assert.ok(texts.includes('3,000G以上回した日は 1回平均 −14,000円 です。長く打つほど成績が下がっています。'), texts.join('\n'));
+});
+
+test('大勝ち・大負け・連勝・連敗・一番の落ち込み', () => {
+  const txs = [
+    play('2026-10-03', -1500, { machine: '北斗' }), // -30,000
+    play('2026-10-05', 1000), // +20,000
+    play('2026-10-06', 1200, { machine: 'ジャグラー' }), // +24,000
+    play('2026-10-07', 900), // +18,000 → 累計 +32,000（一番高い）
+    play('2026-10-08', 0), // ±0 は連勝・連敗を止める
+    play('2026-10-10', -1500), // -30,000
+    play('2026-10-17', -1300), // -26,000 → 累計 -24,000
+  ];
+  const r = diagnose([A], txs).records;
+  assert.deepEqual(r.best, { date: '2026-10-06', machine: 'ジャグラー', profit: 24000 });
+  assert.deepEqual(r.worst, { date: '2026-10-03', machine: '北斗', profit: -30000 });
+  assert.equal(r.maxWin, 3);
+  assert.equal(r.maxWinEnd, '2026-10-07');
+  assert.equal(r.maxLose, 2);
+  assert.equal(r.maxLoseEnd, '2026-10-17');
+  assert.deepEqual(r.current, { kind: 'lose', count: 2 });
+  assert.deepEqual(r.drawdown, { amount: 56000, from: '2026-10-07', to: '2026-10-17' });
+  assert.equal(diagnose([A], []).records, null);
+});
