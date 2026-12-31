@@ -3,13 +3,11 @@
 
 import {
   addDays, addMonths, applySign, dailySeries, dateStr, firstDate, forecast, goalProgress,
-  monthOf, monthStats, monthlySeries, monthlyUsage, playMinutes, portfolio, roundYen, summarize, timeStr, typeLabel, workStats, yenPerMedal,
+  monthOf, monthStats, monthlySeries, monthlyUsage, playMinutes, portfolio, roundYen, summarize, timeStr, typeLabel, workStats,
 } from './calculation.js';
 import { diagnose, guessMachineType } from './analysis.js';
-import { PRIORS, judge } from './judge.js';
-import { SPEC_FIELDS, allMachines, normalizeSpec } from './machines.js';
 import { GUIDES, guideKeyFor } from './guides.js';
-import { ValidationError, createDataService, newId } from './data.js';
+import { ValidationError, createDataService } from './data.js';
 import { createDefaultStorage } from './storage.js';
 import { barChart, lineChart, stackedBarChart } from './chart.js';
 import { confetti, countUp, enter, floatDelta, motionOK, pop } from './motion.js';
@@ -20,7 +18,7 @@ import * as ui from './ui.js';
 import * as calc from './calc.js';
 import { monthlyReview, reviewToNotify } from './review.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.8.0';
 const STORAGE_LABELS = {
   indexeddb: 'この端末（IndexedDB）',
   localstorage: 'この端末（localStorage）',
@@ -37,33 +35,6 @@ let installPrompt = null;
 const historyState = { month: monthOf(dateStr(new Date())), store: 'all' };
 const chartState = { range: '3m' };
 const diagState = { range: 'month' };
-let pendingDraft = null;
-
-// 実戦カウンターの状態。打っている途中で画面が閉じても消えないよう、端末内に残す
-const JUDGE_KEY = 'medalbank:judge';
-const COUNT_KEYS = ['bb', 'bbSolo', 'bbCherry', 'rb', 'rbSolo', 'rbCherry', 'grape', 'cherry'];
-let judgeState = loadJudgeState();
-
-function loadJudgeState() {
-  const base = { machineId: 'im-ex', storeId: null, games: '', today: '', startTime: '', splitBb: false, splitRb: false, countSmall: true, optsOpen: false, history: [], minusMode: false, result: null };
-  for (const k of COUNT_KEYS) base[k] = 0;
-  try {
-    const saved = JSON.parse(localStorage.getItem(JUDGE_KEY) ?? 'null');
-    if (saved && typeof saved === 'object') {
-      for (const k of Object.keys(base)) if (k !== 'result' && k !== 'minusMode' && saved[k] !== undefined) base[k] = saved[k];
-      if (!Array.isArray(base.history)) base.history = [];
-    }
-  } catch { /* 保存できない環境ではメモリだけで動かす */ }
-  return base;
-}
-
-function saveJudgeState() {
-  try {
-    localStorage.setItem(JUDGE_KEY, JSON.stringify({ ...judgeState, result: undefined, minusMode: undefined, history: judgeState.history.slice(-100) }));
-  } catch { /* 同上 */ }
-}
-
-const machineList = () => allMachines(data.settings.customMachines);
 
 // ---- 画面 ----
 
@@ -123,12 +94,6 @@ function newDraft() {
     inputMode: data.settings.recordInputMode, balanceAfter: '',
     detailOpen: data.settings.recordDetailOpen, startMedals: '', endMedals: '',
   };
-  // 実戦カウンターの「この台の結果を記録する」から来たときは、機種・G数などを引き継ぐ
-  if (pendingDraft) {
-    Object.assign(d, pendingDraft);
-    if (!ids.includes(d.storeId)) d.storeId = storeId;
-    pendingDraft = null;
-  }
   return d;
 }
 
@@ -186,24 +151,6 @@ function render() {
       markReviewSeen(month);
       break;
     }
-    case 'counter':
-    case 'judge': {
-      if (!data.store(judgeState.storeId)) judgeState.storeId = data.settings.lastStoreId && data.store(data.settings.lastStoreId) ? data.settings.lastStoreId : data.stores[0]?.id ?? null;
-      if (judgeState.machineId && !machineList().some((m) => m.id === judgeState.machineId)) judgeState.machineId = '';
-      computeJudge();
-      html = r.name === 'counter'
-        ? ui.counterScreen(vm, judgeState, { machines: machineList() })
-        : ui.judgeView(vm, judgeState, { machines: machineList(), priors: PRIORS });
-      tab = 'home';
-      break;
-    }
-    case 'spec': {
-      const machine = r.id && r.id !== 'new' ? machineList().find((m) => m.id === r.id) : null;
-      if (r.id !== 'new' && !machine) return go('#/judge');
-      html = ui.specView(vm, machine, SPEC_FIELDS);
-      tab = 'home';
-      break;
-    }
     case 'stores':
       html = ui.storesView(vm);
       break;
@@ -232,7 +179,6 @@ function render() {
   main.innerHTML = html;
   document.body.dataset.route = r.name;
   document.documentElement.dataset.route = r.name;
-  updateWakeLock(r.name === 'counter');
   for (const a of document.querySelectorAll('.nav a')) {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -258,8 +204,6 @@ function playMotion(name, vm) {
     celebrate = null;
     return;
   }
-  // 小役カウンター・ヤメ判断は、すぐ押せるように動かさない
-  if (name === 'counter' || name === 'judge') return;
   enter(main);
   if (name === 'home') {
     const total = main.querySelector('[data-testid="total-medals"]');
@@ -354,80 +298,6 @@ function closeCalc() {
   calcState = null;
   document.getElementById('calc-layer')?.remove();
   if (!document.getElementById('guide-layer')) document.documentElement.classList.remove('sheet-open');
-}
-
-// ---- 実戦カウンター ----
-
-// 小役カウンターを開いている間は画面を消さない（対応ブラウザのみ。アプリを切り替えると自動で解除される）
-let wakeLock = null;
-let wantWake = false;
-async function updateWakeLock(on) {
-  wantWake = on;
-  try {
-    if (on && !wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    } else if (!on && wakeLock) {
-      await wakeLock.release();
-      wakeLock = null;
-    }
-  } catch { wakeLock = null; }
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && wantWake) updateWakeLock(true);
-});
-
-function computeJudge() {
-  const js = judgeState;
-  const games = Number(js.games) || 0;
-  if (games <= 0) {
-    js.result = null;
-    return;
-  }
-  const s = data.settings;
-  const store = data.store(js.storeId);
-  const counts = { games, splitBb: js.splitBb, splitRb: js.splitRb, countSmall: js.countSmall };
-  for (const k of COUNT_KEYS) counts[k] = Number(js[k]) || 0;
-  js.result = judge({
-    machine: machineList().find((m) => m.id === js.machineId) ?? null,
-    counts,
-    priorId: s.judgePrior,
-    todayMedals: Number(js.today) || 0,
-    lossLimit: s.dailyLossLimit,
-    stock: store ? data.balance(store.id) : null,
-    now: timeStr(new Date()),
-    closingTime: s.closingTime,
-    yenPerMedal: store ? yenPerMedal(store.exchangeRate) : 20,
-    replayLimit: store?.replayLimit ?? 0,
-    replayFee: store?.replayFee ?? 0,
-    monthLossOver: s.monthlyLossLimit > 0 && -monthStats(data.stores, data.transactions, monthOf(dateStr(new Date()))).profit >= s.monthlyLossLimit,
-  });
-}
-
-/** 数え始めた時刻を覚えておく（「この台の結果を記録する」で開始時刻として使う） */
-function markCounterStart() {
-  if (judgeState.startTime) return;
-  judgeState.startTime = timeStr(new Date());
-}
-
-/** 入力中はフォーカスを保つため、結果と数字の部分だけ書き換える */
-function refreshJudge() {
-  computeJudge();
-  saveJudgeState();
-  const vm = buildVM();
-  const games = Number(judgeState.games) || 0;
-  for (const k of COUNT_KEYS) {
-    const n = main.querySelector(`[data-testid="count-${k}"]`);
-    if (n) n.textContent = judgeState[k] || 0;
-    const p = main.querySelector(`[data-prob="${k}"]`);
-    if (p) p.textContent = ui.prob(games, judgeState[k]);
-  }
-  const stats = document.getElementById('jd-stats');
-  if (stats) stats.innerHTML = ui.counterStats(judgeState, { games: !stats.dataset.nogames });
-  const undo = main.querySelector('[data-action="count-undo"]');
-  if (undo) undo.disabled = !judgeState.history.length;
-  const res = document.getElementById('judge-result');
-  if (res) res.innerHTML = ui.judgeResult(vm, judgeState);
 }
 
 function mountCharts(vm, { animate = false } = {}) {
@@ -582,49 +452,6 @@ const actions = {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   },
   'app-reload': () => location.reload(),
-  count: (el) => {
-    const k = el.dataset.key;
-    const before = Number(judgeState[k]) || 0;
-    const d = judgeState.minusMode ? -1 : 1;
-    if (before + d < 0) return;
-    judgeState[k] = before + d;
-    judgeState.history.push([k, d]);
-    markCounterStart();
-    navigator.vibrate?.(judgeState.minusMode ? [8, 40, 8] : 10);
-    // 押した感触：数字を一瞬はずませる
-    el.classList.remove('bump');
-    void el.offsetWidth;
-    el.classList.add('bump');
-    refreshJudge();
-  },
-  'count-undo': () => {
-    const last = judgeState.history.pop();
-    if (!last) return;
-    const [k, d] = last;
-    judgeState[k] = Math.max(0, (Number(judgeState[k]) || 0) - d);
-    navigator.vibrate?.(8);
-    refreshJudge();
-  },
-  // 横向き：Android は全画面にして横に固定できる。iPhone はウェブから向きを変えられないので案内を出す
-  landscape: async () => {
-    if (document.fullscreenElement) {
-      screen.orientation?.unlock?.();
-      await document.exitFullscreen().catch(() => {});
-      render();
-      return;
-    }
-    try {
-      if (!document.documentElement.requestFullscreen || !screen.orientation?.lock) throw new Error('unsupported');
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      await screen.orientation.lock('landscape');
-      render();
-    } catch {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-      toast(/iPhone|iPad|iPod/.test(navigator.userAgent)
-        ? 'iPhone では、コントロールセンターで「画面縦向きのロック」を解除して、スマホを横にしてください'
-        : '画面の自動回転をオンにして、スマホを横にしてください');
-    }
-  },
   guide: (el) => openGuide(el.dataset.key || guideKeyFor(parseRoute())),
   'guide-close': () => closeGuide(),
   'history-month': (el) => {
@@ -661,55 +488,6 @@ const actions = {
     }
     closeCalc();
     rerenderRecord();
-  },
-  'minus-mode': () => {
-    judgeState.minusMode = !judgeState.minusMode;
-    render();
-  },
-  'count-reset': async () => {
-    if (!await ask({ title: 'カウントをリセットしますか？', message: 'G数と、数えたボーナス・小役の回数が 0 に戻ります。', okLabel: 'リセット', icon: '🔄', danger: true })) return;
-    for (const k of COUNT_KEYS) judgeState[k] = 0;
-    judgeState.history = [];
-    judgeState.minusMode = false;
-    judgeState.games = '';
-    judgeState.today = '';
-    judgeState.startTime = '';
-    saveJudgeState();
-    render();
-  },
-  'judge-record': () => {
-    const machine = machineList().find((m) => m.id === judgeState.machineId);
-    const js = judgeState;
-    const bb = js.splitBb ? `BIG ${js.bbSolo + js.bbCherry}（単独${js.bbSolo}・チェリー${js.bbCherry}）` : `BIG ${js.bb}`;
-    const rb = js.splitRb ? `REG ${js.rbSolo + js.rbCherry}（単独${js.rbSolo}・チェリー${js.rbCherry}）` : `REG ${js.rb}`;
-    pendingDraft = {
-      storeId: judgeState.storeId,
-      machine: machine?.name ?? '',
-      machineType: machine ? 'a' : '',
-      games: judgeState.games,
-      // 打ち終わってから記録するので、終了時刻は今の時刻
-      startTime: judgeState.startTime || '', time: timeStr(new Date()),
-      high: judgeState.result?.posterior ? String(Math.round(judgeState.result.high * 100)) : '',
-      memo: `${bb}・${rb}${judgeState.countSmall && (judgeState.grape || judgeState.cherry) ? `・ブドウ ${judgeState.grape}・チェリー ${judgeState.cherry}` : ''}`,
-      detailOpen: true,
-    };
-    go('#/record');
-  },
-  'spec-reset': async () => {
-    const { id } = parseRoute();
-    if (!await ask({ title: '組み込みの値に戻しますか？', message: '編集したスペックは消えて、最初から入っている値に戻ります。', okLabel: '戻す', icon: '↩️' })) return;
-    await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
-    toast('組み込みの値に戻しました');
-    go('#/judge');
-  },
-  'spec-delete': async () => {
-    const { id } = parseRoute();
-    const m = machineList().find((x) => x.id === id);
-    if (!await ask({ title: 'この機種を削除しますか？', message: m ? `「${m.name}」を機種の一覧から消します。` : '', okLabel: '削除する', danger: true })) return;
-    await data.updateSettings({ customMachines: data.settings.customMachines.filter((m) => m.id !== id) }, { silent: true });
-    if (judgeState.machineId === id) judgeState.machineId = 'im-ex';
-    toast('機種を削除しました');
-    go('#/judge');
   },
   'pick-type': (el) => {
     draft.type = el.dataset.id;
@@ -814,10 +592,6 @@ function onInput(e) {
     if (work) work.innerHTML = ui.workPreview(vm, draft);
   } else if (t.form?.id === 'store-form') {
     updateStorePreview();
-  } else if (t.form?.id === 'judge-form' && (t.name === 'games' || t.name === 'today')) {
-    judgeState[t.name] = t.value;
-    if (t.name === 'games' && t.value) markCounterStart();
-    refreshJudge();
   }
 }
 
@@ -850,39 +624,6 @@ async function onChange(e) {
     } else if (t.name === 'historyStore') {
       historyState.store = t.value;
       render();
-    } else if (t.form?.id === 'judge-form') {
-      if (['dailyLossLimit', 'closingTime', 'judgePrior'].includes(t.name)) {
-        const v = t.name === 'dailyLossLimit' ? (t.value === '' ? 0 : Number(t.value)) : t.value;
-        await data.updateSettings({ [t.name]: v }, { silent: true });
-        refreshJudge();
-      } else if (t.name === 'splitRb' || t.name === 'splitBb') {
-        // 切り替えても数えたボーナスが消えないようにする
-        const js = judgeState;
-        const b = t.name === 'splitBb' ? 'bb' : 'rb';
-        const label = b === 'bb' ? 'BIG' : 'REG';
-        const solo = `${b}Solo`;
-        const cherry = `${b}Cherry`;
-        if (t.checked && js[b] > 0 && !js[solo] && !js[cherry]) {
-          if (!confirm(`これまでの ${label} ${js[b]}回は内訳が分からないため、単独${label} に入れて数え始めます。よろしいですか？`)) {
-            t.checked = false;
-            return;
-          }
-          js[solo] = js[b];
-          js[b] = 0;
-        } else if (!t.checked && (js[solo] || js[cherry])) {
-          js[b] = (js[solo] || 0) + (js[cherry] || 0);
-          js[solo] = 0;
-          js[cherry] = 0;
-        }
-        js[t.name] = t.checked;
-        js.history = [];
-        saveJudgeState();
-        render();
-      } else if (['machineId', 'storeId', 'countSmall'].includes(t.name)) {
-        judgeState[t.name] = t.type === 'checkbox' ? t.checked : t.value;
-        saveJudgeState();
-        render();
-      }
     } else if (t.id === 'import-file' && t.files[0]) {
       await importFile(t.files[0]);
       t.value = '';
@@ -974,21 +715,7 @@ async function onSubmit(e) {
   try {
     if (form.id === 'record-form') await saveRecord();
     else if (form.id === 'store-form') await saveStore(form);
-    else if (form.id === 'spec-form') {
-      const { id } = parseRoute();
-      let spec;
-      try {
-        spec = normalizeSpec({ ...Object.fromEntries(new FormData(form)), id: id === 'new' ? `c-${newId().slice(0, 8)}` : id });
-      } catch (err) {
-        throw new ValidationError(err.message);
-      }
-      const others = data.settings.customMachines.filter((m) => m.id !== spec.id);
-      await data.updateSettings({ customMachines: [...others, spec] }, { silent: true });
-      judgeState.machineId = spec.id;
-      saveJudgeState();
-      toast(`「${spec.name}」のスペックを保存しました`);
-      go('#/judge');
-    } else if (form.id === 'goal-form') {
+    else if (form.id === 'goal-form') {
       const v = form.targetMedals.value;
       const n = v === '' ? 0 : Number(v);
       if (!Number.isInteger(n) || n < 0) throw new ValidationError('目標は 0 以上の整数で入力してください');
@@ -1032,11 +759,6 @@ async function init() {
   main.addEventListener('change', onChange);
   main.addEventListener('submit', onSubmit);
   main.addEventListener('toggle', (e) => {
-    if (e.target.matches?.('details.counter-opts')) {
-      judgeState.optsOpen = e.target.open;
-      saveJudgeState();
-      return;
-    }
     if (!e.target.matches?.('details.more') || !draft) return;
     draft.detailOpen = e.target.open;
     // 次回も同じ状態で開く（時給・期待値を毎回入れる人向け）
@@ -1053,11 +775,6 @@ async function init() {
       calcState.expr = calc.press(calcState.expr, k);
       renderCalc();
     }
-  });
-  // 戻るジェスチャーなどで全画面（横向き固定）が終わったら、ボタンの表示を戻す
-  document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) screen.orientation?.unlock?.();
-    if (['judge', 'counter'].includes(parseRoute().name)) render();
   });
   let resizeTimer;
   window.addEventListener('resize', () => {

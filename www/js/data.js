@@ -16,7 +16,8 @@ export const DEFAULT_SETTINGS = {
   roundingMethod: 'floor', // floor（切り捨て）| round（四捨五入）| ceil（切り上げ）
   lastStoreId: null,
   recordDetailOpen: false, // 記録画面の「詳しく入力」を開いた状態で始める
-  dailyLossLimit: 0, // ヤメ判断：1日の負けの上限（枚、0 = 決めていない）
+  // ここから customMachines までは、続行・ヤメ判断（v1.7 まで）の設定。今は使わないが、バックアップから消えないよう残す
+  dailyLossLimit: 0, // 1日の負けの上限（枚、0 = 決めていない）
   closingTime: '22:45', // ヤメ判断：閉店時刻
   judgePrior: 'normal', // ヤメ判断：店の状況（normal | event | flat）
   customMachines: [], // 利用者が編集・追加した機種スペック（machines.js の形）

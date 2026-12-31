@@ -36,7 +36,7 @@ const bandOf = (startTime) => {
   return h >= 18 ? 'night' : h >= 12 ? 'day' : 'morning';
 };
 
-/** 実戦カウンターで推定した「設定4以上の可能性」で分ける */
+/** 以前の版の設定推測で記録した「設定4以上の可能性」で分ける */
 export const HIGH_BANDS = [
   { id: 'high', label: '設定4以上 60%以上' },
   { id: 'mid', label: '30〜60%' },
@@ -384,7 +384,7 @@ export function buildInsights({ overall, byType, byMachine, byWeekday, byBand, b
     }
   }
 
-  // 実戦カウンターの推定（設定4以上の可能性）別
+  // 設定推測の結果（設定4以上の可能性）別
   const hi = byHigh.find((g) => g.key === 'high');
   const lo = byHigh.find((g) => g.key === 'low');
   if (hi && lo && hi.count >= 2 && lo.count >= 2 && lo.profit < 0 && hi.profit > lo.profit) {
