@@ -31,46 +31,29 @@ test('残高が空のままでも保存できる（増減 0 枚）', async ({ pa
   await expect(page.locator('#toast')).toContainText('保存しました');
 });
 
-test('続行・ヤメ判断 → 記録：終了時刻・G数・機種・推定した設定が入り、診断に推定別の成績が出る', async ({ page }) => {
-  await openApp(page, { data: { stores: [A], settings: { lastStoreId: 'a' } }, hash: '#/judge', now: new Date('2026-10-20T15:00:00+09:00') });
-  await page.getByLabel('現在G数').fill('3000');
-  await page.getByLabel('BIGの回数').fill('16');
-  await page.getByLabel('REGの回数').fill('18');
-  const high = (await page.getByTestId('jd-high-mini').textContent()).replace('%', '');
-
-  // 3時間半後に打ち終わって記録する
-  await page.clock.setFixedTime(new Date('2026-10-20T18:30:00+09:00'));
-  await page.getByRole('button', { name: 'この台の結果を記録する' }).click();
-  await expect(page.getByLabel('開始時刻')).toHaveValue('');
-  await expect(page.getByLabel('終了時刻')).toHaveValue('18:30');
-  await page.getByLabel('開始時刻').fill('15:00');
-  await expect(page.getByLabel('ゲーム数')).toHaveValue('3000');
-  await expect(page.getByTestId('carry-high')).toContainText(`${high}%`);
-  await page.locator('#rec-medals').fill('800');
-  await page.getByTestId('save').click();
-  const [t] = await stored(page, 'transactions');
-  expect(t.detail).toMatchObject({ startTime: '15:00', minutes: 210, games: 3000, high: Number(high) });
-  expect(t.machine).toBe('SアイムジャグラーEX');
-
+test('小役カウンター・続行ヤメ判断はホームになく、以前の推定つきの記録は成績と一緒に残る', async ({ page }) => {
+  await openApp(page, { data: { stores: [A], transactions: [tx('t1', '2026-10-10', 'a', 800, { detail: { games: 3000, high: 79 } })] } });
+  await expect(page.locator('#main')).not.toContainText(/小役|ヤメ/);
+  // 古いショートカットから開いてもホームになる
+  for (const hash of ['#/judge', '#/counter', '#/spec/im-ex']) {
+    await page.evaluate((h) => { location.hash = h; }, hash);
+    await expect(page.getByTestId('record-button')).toBeVisible();
+  }
   await page.evaluate(() => { location.hash = '#/history/diagnosis'; });
   await expect(page.getByTestId('diag-high')).toBeVisible();
+  const m = await (await page.request.get('/manifest.json')).json();
+  expect(m.shortcuts.map((x) => x.name)).toEqual(['貯メダルを記録', '履歴を見る']);
 });
 
-test('再プレイの上限・手数料：店舗に登録すると、店舗カードとヤメ判断に出る', async ({ page }) => {
+test('再プレイの上限・手数料：店舗に登録すると、店舗カードに出る', async ({ page }) => {
   await openApp(page, { data: { stores: [A], settings: { lastStoreId: 'a' } }, hash: '#/store/a', now: new Date('2026-10-20T15:00:00+09:00') });
   await page.getByLabel('再プレイ上限（任意）').fill('2500');
   await page.getByLabel('再プレイ手数料（任意）').fill('10');
   await page.getByTestId('save-store').click();
   await expect(page.getByTestId('store-replay')).toHaveText('再プレイ 上限 2,500枚/日・手数料 10%');
-
-  await page.evaluate(() => { location.hash = '#/judge'; });
-  await page.getByLabel('現在G数（データカウンターの総G数）').fill('2000');
-  await page.getByLabel('今日の収支（枚・負けはマイナス）').fill('-1000');
-  await expect(page.getByTestId('replay-left')).toHaveText('今日あと 1,500枚まで');
-  await expect(page.getByTestId('max-add')).toHaveText('1,500枚');
 });
 
-test('遊びすぎ防止：月の負けの上限に達するとホームでお知らせし、ヤメ判断もヤメ推奨', async ({ page }) => {
+test('遊びすぎ防止：月の負けの上限に達するとホームでお知らせ', async ({ page }) => {
   await openApp(page, {
     data: { stores: [A], transactions: [tx('t1', '2026-10-10', 'a', -700)], settings: { lastStoreId: 'a' } },
     hash: '#/settings',
@@ -81,12 +64,6 @@ test('遊びすぎ防止：月の負けの上限に達するとホームでお�
   await expect(page.locator('#toast')).toContainText('月の負けの上限を 10,000円 にしました');
   await nav(page, 'ホーム');
   await expect(page.getByTestId('notice-monthLimit')).toContainText('今月の負けが上限（10,000円）に達しました');
-
-  await page.evaluate(() => { location.hash = '#/judge'; });
-  await page.getByLabel('現在G数（データカウンターの総G数）').fill('3000');
-  await page.getByLabel('BIGの回数').fill('16');
-  await expect(page.getByTestId('verdict-label')).toHaveText('ヤメ推奨');
-  await expect(page.getByTestId('verdict')).toContainText('月の上限');
 });
 
 test('打つ前に開始時刻・台番号だけ保存し、打ち終わったら履歴から残高を入れる', async ({ page }) => {

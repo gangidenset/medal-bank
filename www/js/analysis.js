@@ -36,7 +36,7 @@ const bandOf = (startTime) => {
   return h >= 18 ? 'night' : h >= 12 ? 'day' : 'morning';
 };
 
-/** 続行・ヤメ判断で推定した「設定4以上の可能性」で分ける */
+/** 以前の版の設定推測で記録した「設定4以上の可能性」で分ける */
 export const HIGH_BANDS = [
   { id: 'high', label: '設定4以上 60%以上' },
   { id: 'mid', label: '30〜60%' },

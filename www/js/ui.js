@@ -225,8 +225,6 @@ export function homeView(vm) {
           <button type="button" class="icon-btn" data-action="review-dismiss" data-month="${vm.reviewMonth}" aria-label="ふり返りのお知らせを閉じる">✕</button>
         </div>` : ''}
       <a class="btn-record" href="#/record" data-testid="record-button">${icon('record')}今日の記録</a>
-      ${can('judge') ? `
-        <a class="btn-sub" href="#/judge" data-testid="judge-button">📊 続行・ヤメ判断</a>` : ''}
       ${goalCard(goal, { compact: true })}
       <section class="section">
         <div class="section-head"><h2>店舗別の貯メダル資産</h2><a href="#/stores">店舗</a></div>
@@ -633,157 +631,11 @@ export function diagnosisView(vm, st) {
       ${groupTable('稼働時間の長さ別', d.byLength, method, { id: 'diag-length', note: '開始・終了時刻を入れた記録だけで集計します。' })}
       ${groupTable('回したゲーム数別', d.byGames, method, { id: 'diag-games', note: 'ゲーム数を入れた記録だけで集計します。' })}
       ${recordsCard(d.records, method)}
-      ${groupTable('設定推測の結果別', d.byHigh, method, { id: 'diag-high', note: '続行・ヤメ判断の「この台の結果を記録する」で記録した台の、設定4以上の可能性ごとの成績です。' })}
+      ${groupTable('設定推測の結果別', d.byHigh, method, { id: 'diag-high', note: '以前の版の設定推測から記録した台の、設定4以上の可能性ごとの成績です。' })}
       ${vm.data.stores.length > 1 ? groupTable('店舗別', d.byStore, method, { id: 'diag-store' }) : ''}
       ${workCard(vm.work(d.sessions), method, '時給・期待値')}
       <p class="disclaimer">※ 収支は貯メダルの円換算 + 現金です。過去の記録の集計で、今後の結果を保証するものではありません。</p>
     </div>`;
-}
-
-// ---- 設定推測・続行/ヤメ判断 ----
-
-const VERDICTS = {
-  go: { icon: '🟢', label: '続行推奨', cls: 'go' },
-  wait: { icon: '🟡', label: '様子見', cls: 'wait' },
-  stop: { icon: '🔴', label: 'ヤメ推奨', cls: 'stop' },
-};
-
-/** 回数を入れる項目。BIG・REG は「単独・チェリーに分ける」とき 2つに分かれる */
-function countItems(js) {
-  const items = js.splitBb
-    ? [{ key: 'bbSolo', label: '単独BIG', color: 'big' }, { key: 'bbCherry', label: 'チェリーBIG', color: 'cbig' }]
-    : [{ key: 'bb', label: 'BIG', color: 'big' }];
-  if (js.splitRb) items.push({ key: 'rbSolo', label: '単独REG', color: 'reg' }, { key: 'rbCherry', label: 'チェリーREG', color: 'creg' });
-  else items.push({ key: 'rb', label: 'REG', color: 'reg' });
-  if (js.countSmall) items.push({ key: 'grape', label: 'ブドウ', color: 'grape' }, { key: 'cherry', label: 'チェリー', color: 'cherry' });
-  return items;
-}
-
-/** 出現率（1/88.2、ブドウなど 1/10 未満は 1/6.02） */
-export const prob = (games, n) => (n > 0 && games > 0 ? `1/${(games / n).toFixed(games / n >= 10 ? 1 : 2)}` : '−');
-
-/** 上に固定する状態表示（合算・REG・設定4以上の可能性）。入力のたびにここだけ書き換える */
-export function countStats(js) {
-  const g = Number(js.games) || 0;
-  const rb = js.splitRb ? (js.rbSolo || 0) + (js.rbCherry || 0) : js.rb || 0;
-  const bb = js.splitBb ? (js.bbSolo || 0) + (js.bbCherry || 0) : js.bb || 0;
-  const high = js.result?.high;
-  return `
-    <div><span>G数</span><strong>${g ? num(g) : '−'}</strong></div>
-    <div><span>合算</span><strong data-testid="jd-combined">${prob(g, bb + rb)}</strong></div>
-    <div><span>REG</span><strong>${prob(g, rb)}</strong></div>
-    <div class="hi"><span>設定4以上</span><strong data-testid="jd-high-mini">${high == null ? '−' : `${Math.round(high * 100)}%`}</strong></div>`;
-}
-
-/** BIG・REG・小役の回数の入力欄（データカウンターや小役カウンターアプリの数字を入れる） */
-function countInputs(js) {
-  const games = Number(js.games) || 0;
-  const items = countItems(js);
-  return `
-        <div class="k-sum" style="--cols:${items.length === 4 ? 2 : Math.min(items.length, 3)}">
-          ${items.map((it) => `
-            <label class="k-sum-item k-${it.color}">
-              <span class="k-label">${it.label}</span>
-              <input class="k-num" name="${it.key}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${js[it.key] || ''}" aria-label="${it.label}の回数" data-testid="count-${it.key}">
-              <span class="k-prob" data-prob="${it.key}">${prob(games, js[it.key] || 0)}</span>
-            </label>`).join('')}
-        </div>`;
-}
-
-export function judgeView(vm, js, { machines, priors }) {
-  const { data } = vm;
-  const s = data.settings;
-  const v = (k) => esc(js[k] ?? '');
-  const store = data.store(js.storeId);
-  const machine = machines.find((m) => m.id === js.machineId);
-  const missing = machine ? [
-    ...(js.splitBb && !machine.bbSolo ? ['単独BIG・チェリーBIG'] : []),
-    ...(js.splitRb && !machine.rbSolo ? ['単独REG・チェリーREG'] : []),
-    ...(js.countSmall && !machine.grape ? ['ブドウ'] : []),
-    ...(js.countSmall && !machine.cherry ? ['チェリー'] : []),
-  ] : [];
-  return `
-    ${topbar('続行・ヤメ判断', { back: '#/home' })}
-    <form class="content" id="judge-form" novalidate autocomplete="off">
-      <div class="field"><label class="field-label" for="jd-machine">機種</label>
-        <div class="inline-form flush">
-          <select id="jd-machine" name="machineId" class="select">
-            ${machines.map((m) => `<option value="${esc(m.id)}"${js.machineId === m.id ? ' selected' : ''}>${esc(m.name)}${m.edited ? '（編集済み）' : ''}</option>`).join('')}
-            <option value=""${!machine ? ' selected' : ''}>その他の機種（設定推測なし）</option>
-          </select>
-          <a class="btn" href="#/spec/${machine ? esc(machine.id) : 'new'}">${machine ? 'スペック' : '機種を追加'}</a>
-        </div></div>
-
-      <div class="field"><label class="field-label" for="jd-games">現在G数（データカウンターの総G数）</label>
-        <div class="unit-input"><input id="jd-games" name="games" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${v('games')}"><span>G</span></div></div>
-
-      <div class="kachi" data-testid="counts">
-        <div class="kachi-status" id="jd-stats" aria-live="polite">${countStats(js)}</div>
-        ${countInputs(js)}
-      </div>
-      <button class="btn" type="button" data-action="count-reset">入力をリセット</button>
-      <details class="more counter-opts"${js.optsOpen ? ' open' : ''}>
-        <summary>入力する項目（BIG・REGの内訳・ブドウ・チェリー）</summary>
-        <label class="switch"><input type="checkbox" name="splitBb" ${js.splitBb ? 'checked' : ''}><span>BIG を単独・チェリー重複に分ける</span></label>
-        <label class="switch"><input type="checkbox" name="splitRb" ${js.splitRb ? 'checked' : ''}><span>REG を単独・チェリー重複に分ける</span></label>
-        <label class="switch"><input type="checkbox" name="countSmall" ${js.countSmall ? 'checked' : ''}><span>ブドウ・チェリーも入れる</span></label>
-        <p class="hint">ブドウは、回数が 1/10 より多いときだけ設定推測に使います（入れ忘れの 0回で推測が狂わないように）。</p>
-      </details>
-      ${machine && missing.length ? `<p class="hint">この機種は ${missing.join('・')} の確率がないため、推測には使っていません（回数は記録できます）。「スペック」から入力できます。</p>` : ''}
-
-      <div id="judge-result" aria-live="polite">${judgeResult(vm, js)}</div>
-
-      <h2 class="section-title">続行・ヤメ判断の条件</h2>
-      ${data.stores.length ? `
-        <div class="field"><label class="field-label" for="jd-store">店舗</label>
-          <select id="jd-store" name="storeId" class="select">
-            ${data.stores.map((x) => `<option value="${esc(x.id)}"${x.id === js.storeId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
-          </select>
-          ${store ? `<p class="hint">貯メダル <strong data-testid="jd-stock">${num(data.balance(store.id))}枚</strong>（${rateLabel(store)}）</p>` : ''}</div>` : ''}
-      <div class="field"><label class="field-label" for="jd-today">今日の収支（枚・負けはマイナス）</label>
-        <input id="jd-today" name="today" type="number" step="1" placeholder="例：-1200" value="${v('today')}"></div>
-      <div class="grid2">
-        <div class="field"><label class="field-label" for="jd-limit">1日の負けの上限（枚）</label><input id="jd-limit" name="dailyLossLimit" type="number" inputmode="numeric" min="0" step="100" placeholder="例：1500" value="${s.dailyLossLimit || ''}"></div>
-        <div class="field"><label class="field-label" for="jd-closing">閉店時刻</label><input id="jd-closing" name="closingTime" type="time" value="${esc(s.closingTime)}"></div>
-      </div>
-      <div class="field"><label class="field-label" for="jd-prior">店の状況（設定の入り方の見込み）</label>
-        <select id="jd-prior" name="judgePrior" class="select">
-          ${Object.entries(priors).map(([id, p]) => `<option value="${id}"${s.judgePrior === id ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}
-        </select></div>
-      <p class="hint">負けの上限は、打つ前の冷静なときに決めておくのがおすすめです。「負けを取り返したい」ではなく数字で判断しましょう。</p>
-    </form>`;
-}
-
-export function judgeResult(vm, js) {
-  const r = js.result;
-  if (!r) return '<div class="card"><p class="muted">G数と BIG・REG の回数を入れると、設定の可能性と続行・ヤメの判定が出ます。</p></div>';
-  const vd = VERDICTS[r.verdict];
-  const quit = r.quitBy === 'now'
-    ? '<strong>今すぐヤメ</strong>'
-    : `<strong>${num(r.quitLine)}G</strong><small>（あと${num(r.quitLine - r.games)}G・約${num(r.medalsToQuit)}枚）</small>`;
-  const quitNote = { ev: 'ボーナスを引けないままここまで来たら、期待値がマイナスになります。', limit: '負けの上限に先に届きます。', closing: '閉店まで打てます。', now: '' }[r.quitBy];
-  return `
-    ${r.posterior ? `
-      <div class="card">
-        <div class="high-chance">設定4以上の可能性 <strong data-testid="high-chance">${Math.round(r.high * 100)}%</strong></div>
-        <div class="bars" data-testid="posterior">
-          ${r.posterior.map((p, i) => `<div class="bar-row${i >= 3 ? ' high' : ''}"><span>設定${i + 1}</span><div class="bar"><span style="width:${(p * 100).toFixed(1)}%"></span></div><strong>${Math.round(p * 100)}%</strong></div>`).join('')}
-        </div>
-      </div>` : ''}
-    <div class="card verdict ${vd.cls}" data-testid="verdict">
-      <div class="verdict-head"><span class="verdict-icon" aria-hidden="true">${vd.icon}</span><strong data-testid="verdict-label">${vd.label}</strong></div>
-      ${r.reasons.map((x) => `<p>${esc(x)}</p>`).join('')}
-      <dl class="kv">
-        <div><dt>推奨ヤメライン</dt><dd data-testid="quit-line">${quit}</dd></div>
-        ${quitNote ? `<p class="hint kv-note">${quitNote}</p>` : ''}
-        <div><dt>最大追加投資</dt><dd data-testid="max-add">${r.maxAdd == null ? '<span class="muted">上限未設定</span>' : `${num(r.maxAdd)}枚`}</dd></div>
-        ${r.replayLeft != null ? `<div><dt>再プレイ</dt><dd data-testid="replay-left">今日あと ${num(r.replayLeft)}枚まで</dd></div>` : ''}
-        ${r.evRest != null ? `<div><dt>現在期待値</dt><dd data-testid="ev-rest"><span class="${tone(r.evRest)}">${signedYen(roundYen(r.evRest, vm.method))}</span><small>（閉店まで約${num(r.remainingGames)}G）</small></dd></div>` : ''}
-        ${r.evPerGame != null ? `<div><dt>推定機械割</dt><dd>${r.rate.toFixed(1)}%（1G ${signed(Math.round(r.evPerGame * 10) / 10)}円）</dd></div>` : ''}
-      </dl>
-    </div>
-    <p class="disclaimer">※ スペックと入力した回数からの推定で、結果を保証するものではありません。1時間に約750G・ボーナスなしで1Gあたり約1.5枚として計算しています。</p>
-    <button class="btn" type="button" data-action="judge-record">この台の結果を記録する</button>`;
 }
 
 // ---- 月ごとのふり返り ----
@@ -837,27 +689,6 @@ export function reviewView(vm, r, { canPrev }) {
     </div>`;
 }
 
-
-// ---- 機種スペックの編集 ----
-
-export function specView(vm, machine, fields) {
-  const isNew = !machine;
-  const val = (k) => (machine?.[k] ? machine[k].join(', ') : '');
-  return `
-    ${topbar(isNew ? '機種を追加' : 'スペックを編集', { back: '#/judge' })}
-    <form class="content" id="spec-form" novalidate autocomplete="off">
-      <p class="hint pad">設定1〜6の値を、カンマ区切りで6つ入力します。確率は分母（1/273.1 なら 273.1）。解析サイトなどの値を使ってください。空欄の項目は推測に使いません。</p>
-      ${machine?.builtin ? `<p class="hint pad" data-testid="spec-source">組み込みの値：BIG・REG・機械割は解析サイトの掲載値${machine.note ? `、${esc(machine.note)}` : ''}です。チェリーは数え方がサイトによって違うため入れていません。</p>` : ''}
-      <div class="field"><label class="field-label" for="sp-name">機種名</label>
-        <input id="sp-name" name="name" type="text" maxlength="40" value="${esc(machine?.name ?? '')}" ${machine?.builtin ? 'readonly' : ''} placeholder="例：ハッピージャグラー"></div>
-      ${fields.map((f) => `
-        <div class="field"><label class="field-label" for="sp-${f.key}">${f.label}${f.required ? '' : '（任意）'}</label>
-          <input id="sp-${f.key}" name="${f.key}" type="text" inputmode="decimal" placeholder="${f.key === 'rate' ? '97.0, 98.0, 99.5, 101.1, 103.3, 105.5' : '例：273.1, 269.7, 269.7, 259.0, 259.0, 255.0'}" value="${esc(val(f.key))}"></div>`).join('')}
-      <button class="btn-primary" type="submit" data-testid="save-spec">保存</button>
-      ${machine?.edited ? '<button class="btn-danger" type="button" data-action="spec-reset">組み込みの値に戻す</button>' : ''}
-      ${machine && !machine.builtin ? '<button class="btn-danger" type="button" data-action="spec-delete">この機種を削除</button>' : ''}
-    </form>`;
-}
 
 // ---- 店舗 ----
 
@@ -931,7 +762,7 @@ export function storeFormView(vm, store) {
         <div class="field"><label class="field-label" for="st-replay-fee">再プレイ手数料（任意）</label>
           <div class="unit-input"><input id="st-replay-fee" name="replayFee" type="number" inputmode="decimal" min="0" max="50" step="any" placeholder="なし" value="${s.replayFee || ''}"><span>%</span></div></div>
       </div>
-      <p class="hint">1日に再プレイできる枚数の上限や手数料がある店舗は入れておくと、続行・ヤメ判断の「最大追加投資」に反映されます。</p>
+      <p class="hint">1日に再プレイできる枚数の上限や手数料がある店舗は入れておくと、店舗カードに表示されます。</p>
       <label class="switch"><input type="checkbox" name="favorite" ${s.favorite ? 'checked' : ''}><span>お気に入りの店舗（記録画面で先頭に表示）</span></label>
       <div class="field"><label class="field-label" for="st-memo">メモ</label>
         <textarea id="st-memo" name="memo" rows="2" maxlength="500" placeholder="営業時間・貯メダルの再プレイ上限など">${esc(s.memo)}</textarea></div>
@@ -1000,7 +831,7 @@ export function settingsView(vm, env) {
             <div class="field"><label class="field-label" for="set-week-hours">1週間の稼働時間の目安</label>
               <div class="unit-input"><input id="set-week-hours" name="weeklyHoursLimit" type="number" inputmode="decimal" min="0" step="1" placeholder="なし" value="${settings.weeklyHoursLimit || ''}"><span>時間</span></div></div>
           </div>
-          <p class="hint">今月の負けが上限の8割をこえるとホームでお知らせし、上限に達すると続行・ヤメ判断が「ヤメ推奨」になります。稼働時間は、開始・終了時刻を入れた記録で数えます。</p>
+          <p class="hint">今月の負けが上限の8割をこえるとホームでお知らせします。稼働時間は、開始・終了時刻を入れた記録で数えます。</p>
         </div>
       </section>
 

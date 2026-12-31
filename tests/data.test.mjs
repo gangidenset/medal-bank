@@ -163,3 +163,14 @@ test('終了時刻がまだない記録は、開始時刻で新しい順に並�
   await data.addTransaction({ storeId: s.id, date: '2026-10-20', time: '10:00', medals: 200 });
   assert.deepEqual(data.transactions.map((t) => t.medals), [0, 100, 200]);
 });
+
+test('以前の版で編集した機種スペックと判断の条件は、バックアップから復元しても消えない', async () => {
+  const six = [280, 275, 270, 260, 250, 240];
+  const spec = { id: 'c-1', name: 'テスト', bb: six, rb: six, rate: [97, 98, 99, 101, 104, 107] };
+  const { data: a } = await setup();
+  await a.updateSettings({ customMachines: [spec], dailyLossLimit: 1500 });
+  const { data: b } = await setup();
+  await b.importJSON(JSON.parse(JSON.stringify(a.exportJSON())));
+  assert.deepEqual(b.settings.customMachines, [spec]);
+  assert.equal(b.settings.dailyLossLimit, 1500);
+});
