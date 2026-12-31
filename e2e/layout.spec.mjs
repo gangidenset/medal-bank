@@ -7,7 +7,7 @@ const data = {
   transactions: [tx('t1', '2026-10-20', 'a', 12345, { machine: 'ファンキージャグラー2', machineNumber: '1234', memo: '長いメモ'.repeat(10) })],
   settings: { targetMedals: 200000 },
 };
-const PAGES = ['#/home', '#/record', '#/history', '#/history/charts', '#/history/diagnosis', '#/history/forecast', '#/review/2026-10', '#/judge', '#/counter', '#/spec/im-ex', '#/stores', '#/store/a', '#/settings'];
+const PAGES = ['#/home', '#/record', '#/history', '#/history/charts', '#/history/diagnosis', '#/history/forecast', '#/review/2026-10', '#/judge', '#/spec/im-ex', '#/stores', '#/store/a', '#/settings'];
 
 for (const width of [320, 375, 390, 414, 430]) {
   test(`${width}px：どの画面も横スクロールが出ない`, async ({ page }) => {
@@ -15,7 +15,7 @@ for (const width of [320, 375, 390, 414, 430]) {
     await openApp(page, { data });
     for (const hash of PAGES) {
       await page.evaluate((h) => { location.hash = h; }, hash);
-      await expect(page.locator('#main > :is(.topbar, .cscreen)').first()).toBeVisible();
+      await expect(page.locator('#main > .topbar').first()).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, hash).toBeLessThanOrEqual(0);
     }
@@ -59,22 +59,15 @@ test('PWA：manifest（standalone・アイコン）とサービスワーカー',
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', 'icons/apple-touch-icon.png');
 });
 
-test('横向き：どの画面も横スクロールが出ず、小役カウンターのボタンが1列に並ぶ', async ({ page }) => {
+test('横向き：どの画面も横スクロールが出ず、下部ナビが薄くなる', async ({ page }) => {
   await page.setViewportSize({ width: 812, height: 375 });
   await openApp(page, { data });
   for (const hash of PAGES) {
     await page.evaluate((h) => { location.hash = h; }, hash);
-    await expect(page.locator('#main > :is(.topbar, .cscreen)').first()).toBeVisible();
+    await expect(page.locator('#main > .topbar').first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, hash).toBeLessThanOrEqual(0);
   }
-  await page.evaluate(() => { location.hash = '#/counter'; });
-  const buttons = page.locator('.kachi-btn');
-  await expect(buttons).toHaveCount(4); // BIG・REG・ブドウ・チェリー
-  const tops = await buttons.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-  expect(new Set(tops).size).toBe(1);
-  const box = await buttons.first().boundingBox();
-  expect(box.height).toBeGreaterThanOrEqual(100);
   // 下部ナビは横向きでは薄くなる
   await page.evaluate(() => { location.hash = '#/judge'; });
   const nav = await page.locator('.nav a').first().boundingBox();
@@ -89,11 +82,4 @@ test('manifest は画面の向きを固定しない', async ({ request }) => {
   // "./" だと同じ gangidenset.github.io の他のアプリ（my-money・内装アプリ）と同じアプリだと Chrome に判断され、
   // 片方を入れるともう片方が「インストール済み」になって入れられなくなる
   expect(manifest.id).toBe('/medal-bank/');
-});
-
-test('「横向き」ボタン：横に固定できない環境では案内を出す', async ({ page }) => {
-  await openApp(page, { data, hash: '#/counter' });
-  await page.evaluate(() => { Object.defineProperty(screen, 'orientation', { value: undefined, configurable: true }); });
-  await page.getByTestId('landscape').click();
-  await expect(page.locator('#toast')).toContainText('スマホを横にしてください');
 });

@@ -20,7 +20,7 @@ import * as ui from './ui.js';
 import * as calc from './calc.js';
 import { monthlyReview, reviewToNotify } from './review.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const STORAGE_LABELS = {
   indexeddb: 'この端末（IndexedDB）',
   localstorage: 'この端末（localStorage）',
@@ -39,19 +39,18 @@ const chartState = { range: '3m' };
 const diagState = { range: 'month' };
 let pendingDraft = null;
 
-// 実戦カウンターの状態。打っている途中で画面が閉じても消えないよう、端末内に残す
+// 続行・ヤメ判断の入力内容。打っている途中で画面が閉じても消えないよう、端末内に残す
 const JUDGE_KEY = 'medalbank:judge';
 const COUNT_KEYS = ['bb', 'bbSolo', 'bbCherry', 'rb', 'rbSolo', 'rbCherry', 'grape', 'cherry'];
 let judgeState = loadJudgeState();
 
 function loadJudgeState() {
-  const base = { machineId: 'im-ex', storeId: null, games: '', today: '', startTime: '', splitBb: false, splitRb: false, countSmall: true, optsOpen: false, history: [], minusMode: false, result: null };
+  const base = { machineId: 'im-ex', storeId: null, games: '', today: '', splitBb: false, splitRb: false, countSmall: true, optsOpen: false, result: null };
   for (const k of COUNT_KEYS) base[k] = 0;
   try {
     const saved = JSON.parse(localStorage.getItem(JUDGE_KEY) ?? 'null');
     if (saved && typeof saved === 'object') {
-      for (const k of Object.keys(base)) if (k !== 'result' && k !== 'minusMode' && saved[k] !== undefined) base[k] = saved[k];
-      if (!Array.isArray(base.history)) base.history = [];
+      for (const k of Object.keys(base)) if (k !== 'result' && saved[k] !== undefined) base[k] = saved[k];
     }
   } catch { /* 保存できない環境ではメモリだけで動かす */ }
   return base;
@@ -59,7 +58,7 @@ function loadJudgeState() {
 
 function saveJudgeState() {
   try {
-    localStorage.setItem(JUDGE_KEY, JSON.stringify({ ...judgeState, result: undefined, minusMode: undefined, history: judgeState.history.slice(-100) }));
+    localStorage.setItem(JUDGE_KEY, JSON.stringify({ ...judgeState, result: undefined }));
   } catch { /* 同上 */ }
 }
 
@@ -123,7 +122,7 @@ function newDraft() {
     inputMode: data.settings.recordInputMode, balanceAfter: '',
     detailOpen: data.settings.recordDetailOpen, startMedals: '', endMedals: '',
   };
-  // 実戦カウンターの「この台の結果を記録する」から来たときは、機種・G数などを引き継ぐ
+  // 続行・ヤメ判断の「この台の結果を記録する」から来たときは、機種・G数などを引き継ぐ
   if (pendingDraft) {
     Object.assign(d, pendingDraft);
     if (!ids.includes(d.storeId)) d.storeId = storeId;
@@ -186,14 +185,11 @@ function render() {
       markReviewSeen(month);
       break;
     }
-    case 'counter':
     case 'judge': {
       if (!data.store(judgeState.storeId)) judgeState.storeId = data.settings.lastStoreId && data.store(data.settings.lastStoreId) ? data.settings.lastStoreId : data.stores[0]?.id ?? null;
       if (judgeState.machineId && !machineList().some((m) => m.id === judgeState.machineId)) judgeState.machineId = '';
       computeJudge();
-      html = r.name === 'counter'
-        ? ui.counterScreen(vm, judgeState, { machines: machineList() })
-        : ui.judgeView(vm, judgeState, { machines: machineList(), priors: PRIORS });
+      html = ui.judgeView(vm, judgeState, { machines: machineList(), priors: PRIORS });
       tab = 'home';
       break;
     }
@@ -232,7 +228,6 @@ function render() {
   main.innerHTML = html;
   document.body.dataset.route = r.name;
   document.documentElement.dataset.route = r.name;
-  updateWakeLock(r.name === 'counter');
   for (const a of document.querySelectorAll('.nav a')) {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
@@ -258,8 +253,8 @@ function playMotion(name, vm) {
     celebrate = null;
     return;
   }
-  // 小役カウンター・ヤメ判断は、すぐ押せるように動かさない
-  if (name === 'counter' || name === 'judge') return;
+  // ヤメ判断は、すぐ入力できるように動かさない
+  if (name === 'judge') return;
   enter(main);
   if (name === 'home') {
     const total = main.querySelector('[data-testid="total-medals"]');
@@ -356,26 +351,7 @@ function closeCalc() {
   if (!document.getElementById('guide-layer')) document.documentElement.classList.remove('sheet-open');
 }
 
-// ---- 実戦カウンター ----
-
-// 小役カウンターを開いている間は画面を消さない（対応ブラウザのみ。アプリを切り替えると自動で解除される）
-let wakeLock = null;
-let wantWake = false;
-async function updateWakeLock(on) {
-  wantWake = on;
-  try {
-    if (on && !wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => { wakeLock = null; });
-    } else if (!on && wakeLock) {
-      await wakeLock.release();
-      wakeLock = null;
-    }
-  } catch { wakeLock = null; }
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && wantWake) updateWakeLock(true);
-});
+// ---- 続行・ヤメ判断 ----
 
 function computeJudge() {
   const js = judgeState;
@@ -404,12 +380,6 @@ function computeJudge() {
   });
 }
 
-/** 数え始めた時刻を覚えておく（「この台の結果を記録する」で開始時刻として使う） */
-function markCounterStart() {
-  if (judgeState.startTime) return;
-  judgeState.startTime = timeStr(new Date());
-}
-
 /** 入力中はフォーカスを保つため、結果と数字の部分だけ書き換える */
 function refreshJudge() {
   computeJudge();
@@ -417,15 +387,11 @@ function refreshJudge() {
   const vm = buildVM();
   const games = Number(judgeState.games) || 0;
   for (const k of COUNT_KEYS) {
-    const n = main.querySelector(`[data-testid="count-${k}"]`);
-    if (n) n.textContent = judgeState[k] || 0;
     const p = main.querySelector(`[data-prob="${k}"]`);
     if (p) p.textContent = ui.prob(games, judgeState[k]);
   }
   const stats = document.getElementById('jd-stats');
-  if (stats) stats.innerHTML = ui.counterStats(judgeState, { games: !stats.dataset.nogames });
-  const undo = main.querySelector('[data-action="count-undo"]');
-  if (undo) undo.disabled = !judgeState.history.length;
+  if (stats) stats.innerHTML = ui.countStats(judgeState);
   const res = document.getElementById('judge-result');
   if (res) res.innerHTML = ui.judgeResult(vm, judgeState);
 }
@@ -582,49 +548,6 @@ const actions = {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   },
   'app-reload': () => location.reload(),
-  count: (el) => {
-    const k = el.dataset.key;
-    const before = Number(judgeState[k]) || 0;
-    const d = judgeState.minusMode ? -1 : 1;
-    if (before + d < 0) return;
-    judgeState[k] = before + d;
-    judgeState.history.push([k, d]);
-    markCounterStart();
-    navigator.vibrate?.(judgeState.minusMode ? [8, 40, 8] : 10);
-    // 押した感触：数字を一瞬はずませる
-    el.classList.remove('bump');
-    void el.offsetWidth;
-    el.classList.add('bump');
-    refreshJudge();
-  },
-  'count-undo': () => {
-    const last = judgeState.history.pop();
-    if (!last) return;
-    const [k, d] = last;
-    judgeState[k] = Math.max(0, (Number(judgeState[k]) || 0) - d);
-    navigator.vibrate?.(8);
-    refreshJudge();
-  },
-  // 横向き：Android は全画面にして横に固定できる。iPhone はウェブから向きを変えられないので案内を出す
-  landscape: async () => {
-    if (document.fullscreenElement) {
-      screen.orientation?.unlock?.();
-      await document.exitFullscreen().catch(() => {});
-      render();
-      return;
-    }
-    try {
-      if (!document.documentElement.requestFullscreen || !screen.orientation?.lock) throw new Error('unsupported');
-      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-      await screen.orientation.lock('landscape');
-      render();
-    } catch {
-      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
-      toast(/iPhone|iPad|iPod/.test(navigator.userAgent)
-        ? 'iPhone では、コントロールセンターで「画面縦向きのロック」を解除して、スマホを横にしてください'
-        : '画面の自動回転をオンにして、スマホを横にしてください');
-    }
-  },
   guide: (el) => openGuide(el.dataset.key || guideKeyFor(parseRoute())),
   'guide-close': () => closeGuide(),
   'history-month': (el) => {
@@ -662,18 +585,11 @@ const actions = {
     closeCalc();
     rerenderRecord();
   },
-  'minus-mode': () => {
-    judgeState.minusMode = !judgeState.minusMode;
-    render();
-  },
   'count-reset': async () => {
-    if (!await ask({ title: 'カウントをリセットしますか？', message: 'G数と、数えたボーナス・小役の回数が 0 に戻ります。', okLabel: 'リセット', icon: '🔄', danger: true })) return;
+    if (!await ask({ title: '入力をリセットしますか？', message: 'G数・ボーナスと小役の回数・今日の収支を消します。', okLabel: 'リセット', icon: '🔄', danger: true })) return;
     for (const k of COUNT_KEYS) judgeState[k] = 0;
-    judgeState.history = [];
-    judgeState.minusMode = false;
     judgeState.games = '';
     judgeState.today = '';
-    judgeState.startTime = '';
     saveJudgeState();
     render();
   },
@@ -687,8 +603,8 @@ const actions = {
       machine: machine?.name ?? '',
       machineType: machine ? 'a' : '',
       games: judgeState.games,
-      // 打ち終わってから記録するので、終了時刻は今の時刻
-      startTime: judgeState.startTime || '', time: timeStr(new Date()),
+      // 打ち終わってから記録するので、終了時刻は今の時刻。開始時刻は分からないので空けておく
+      startTime: '', time: timeStr(new Date()),
       high: judgeState.result?.posterior ? String(Math.round(judgeState.result.high * 100)) : '',
       memo: `${bb}・${rb}${judgeState.countSmall && (judgeState.grape || judgeState.cherry) ? `・ブドウ ${judgeState.grape}・チェリー ${judgeState.cherry}` : ''}`,
       detailOpen: true,
@@ -816,7 +732,9 @@ function onInput(e) {
     updateStorePreview();
   } else if (t.form?.id === 'judge-form' && (t.name === 'games' || t.name === 'today')) {
     judgeState[t.name] = t.value;
-    if (t.name === 'games' && t.value) markCounterStart();
+    refreshJudge();
+  } else if (t.form?.id === 'judge-form' && COUNT_KEYS.includes(t.name)) {
+    judgeState[t.name] = Math.max(0, Math.floor(Number(t.value) || 0));
     refreshJudge();
   }
 }
@@ -856,14 +774,14 @@ async function onChange(e) {
         await data.updateSettings({ [t.name]: v }, { silent: true });
         refreshJudge();
       } else if (t.name === 'splitRb' || t.name === 'splitBb') {
-        // 切り替えても数えたボーナスが消えないようにする
+        // 切り替えても入力したボーナスが消えないようにする
         const js = judgeState;
         const b = t.name === 'splitBb' ? 'bb' : 'rb';
         const label = b === 'bb' ? 'BIG' : 'REG';
         const solo = `${b}Solo`;
         const cherry = `${b}Cherry`;
         if (t.checked && js[b] > 0 && !js[solo] && !js[cherry]) {
-          if (!confirm(`これまでの ${label} ${js[b]}回は内訳が分からないため、単独${label} に入れて数え始めます。よろしいですか？`)) {
+          if (!confirm(`これまでの ${label} ${js[b]}回は内訳が分からないため、単独${label} に入れます。よろしいですか？`)) {
             t.checked = false;
             return;
           }
@@ -875,7 +793,6 @@ async function onChange(e) {
           js[cherry] = 0;
         }
         js[t.name] = t.checked;
-        js.history = [];
         saveJudgeState();
         render();
       } else if (['machineId', 'storeId', 'countSmall'].includes(t.name)) {
@@ -1053,11 +970,6 @@ async function init() {
       calcState.expr = calc.press(calcState.expr, k);
       renderCalc();
     }
-  });
-  // 戻るジェスチャーなどで全画面（横向き固定）が終わったら、ボタンの表示を戻す
-  document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) screen.orientation?.unlock?.();
-    if (['judge', 'counter'].includes(parseRoute().name)) render();
   });
   let resizeTimer;
   window.addEventListener('resize', () => {

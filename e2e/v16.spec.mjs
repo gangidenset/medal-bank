@@ -31,19 +31,19 @@ test('残高が空のままでも保存できる（増減 0 枚）', async ({ pa
   await expect(page.locator('#toast')).toContainText('保存しました');
 });
 
-test('小役カウンター → 記録：数え始めた時刻・G数・機種・推定した設定が入り、診断に推定別の成績が出る', async ({ page }) => {
-  await openApp(page, { data: { stores: [A], settings: { lastStoreId: 'a' } }, hash: '#/counter', now: new Date('2026-10-20T15:00:00+09:00') });
+test('続行・ヤメ判断 → 記録：終了時刻・G数・機種・推定した設定が入り、診断に推定別の成績が出る', async ({ page }) => {
+  await openApp(page, { data: { stores: [A], settings: { lastStoreId: 'a' } }, hash: '#/judge', now: new Date('2026-10-20T15:00:00+09:00') });
   await page.getByLabel('現在G数').fill('3000');
-  for (let i = 0; i < 16; i++) await page.getByRole('button', { name: 'BIGを数える' }).click();
-  for (let i = 0; i < 18; i++) await page.getByRole('button', { name: 'REGを数える' }).click();
+  await page.getByLabel('BIGの回数').fill('16');
+  await page.getByLabel('REGの回数').fill('18');
   const high = (await page.getByTestId('jd-high-mini').textContent()).replace('%', '');
 
   // 3時間半後に打ち終わって記録する
   await page.clock.setFixedTime(new Date('2026-10-20T18:30:00+09:00'));
-  await page.getByTestId('to-judge').click();
   await page.getByRole('button', { name: 'この台の結果を記録する' }).click();
-  await expect(page.getByLabel('開始時刻')).toHaveValue('15:00');
+  await expect(page.getByLabel('開始時刻')).toHaveValue('');
   await expect(page.getByLabel('終了時刻')).toHaveValue('18:30');
+  await page.getByLabel('開始時刻').fill('15:00');
   await expect(page.getByLabel('ゲーム数')).toHaveValue('3000');
   await expect(page.getByTestId('carry-high')).toContainText(`${high}%`);
   await page.locator('#rec-medals').fill('800');
@@ -84,9 +84,7 @@ test('遊びすぎ防止：月の負けの上限に達するとホームでお�
 
   await page.evaluate(() => { location.hash = '#/judge'; });
   await page.getByLabel('現在G数（データカウンターの総G数）').fill('3000');
-  await page.getByTestId('open-counter').click();
-  for (let i = 0; i < 16; i++) await page.getByRole('button', { name: 'BIGを数える' }).click();
-  await page.getByTestId('to-judge').click();
+  await page.getByLabel('BIGの回数').fill('16');
   await expect(page.getByTestId('verdict-label')).toHaveText('ヤメ推奨');
   await expect(page.getByTestId('verdict')).toContainText('月の上限');
 });

@@ -49,35 +49,16 @@ test('機種タイプ・ゲーム数を記録でき、ジャグラーは機種�
   expect(t.detail.games).toBe(3200);
 });
 
-test('続行・ヤメ判断：小役カウンターで数えた回数から、設定の可能性と続行・ヤメを表示。閉じても残る', async ({ page }) => {
+test('続行・ヤメ判断：入力した回数から、設定の可能性と続行・ヤメを表示。閉じても残る', async ({ page }) => {
   await openApp(page, { data: { stores: [A], settings: { lastStoreId: 'a' } }, now: new Date('2026-10-20T15:00:00+09:00') });
   await page.getByTestId('judge-button').click();
   await expect(page.getByRole('heading', { name: '続行・ヤメ判断', exact: true })).toBeVisible();
   await expect(page.getByTestId('jd-stock')).toHaveText('2,800枚');
-  // 判断画面では数えない（数えるのは全画面の小役カウンター）
-  await expect(page.getByRole('button', { name: 'BIGを数える' })).toHaveCount(0);
-  await page.getByTestId('open-counter').click();
   await page.getByLabel('現在G数').fill('3000');
-  const plus = async (name, times) => {
-    for (let i = 0; i < times; i++) await page.getByRole('button', { name: `${name}を数える` }).click();
-  };
-  await plus('BIG', 16);
-  await plus('REG', 19);
-  await page.getByRole('button', { name: '1つ戻す' }).click(); // 押しすぎた REG を戻す
-  await expect(page.getByTestId('count-bb')).toHaveText('16');
-  await expect(page.getByTestId('count-rb')).toHaveText('18');
-  // −モード：タップで減る
-  await page.getByRole('button', { name: '−モード' }).click();
-  await page.getByRole('button', { name: 'BIGを1回減らす' }).click();
-  await expect(page.getByTestId('count-bb')).toHaveText('15');
-  await page.getByRole('button', { name: '−モード' }).click();
-  await page.getByRole('button', { name: 'BIGを数える' }).click();
-  await expect(page.getByTestId('count-bb')).toHaveText('16');
-  await page.getByTestId('to-judge').click();
-  await expect(page.getByTestId('count-bb')).toHaveText('16');
-  await expect(page.getByTestId('count-rb')).toHaveText('18');
-  // ブドウは数えていない（0回）ので推測には使わないが、ボタンは出ている
-  await expect(page.getByTestId('count-grape')).toHaveText('0');
+  await page.getByLabel('BIGの回数').fill('16');
+  await page.getByLabel('REGの回数').fill('18');
+  // ブドウは入れていない（空）ので推測には使わないが、入力欄は出ている
+  await expect(page.getByTestId('count-grape')).toHaveValue('');
   await expect(page.getByTestId('jd-high-mini')).toHaveText(/\d+%/);
   await expect(page.getByTestId('jd-combined')).toHaveText('1/88.2');
   await expect(page.getByTestId('high-chance')).toHaveText(/\d+%/);
@@ -93,9 +74,9 @@ test('続行・ヤメ判断：小役カウンターで数えた回数から、�
   await expect(page.getByTestId('verdict-label')).toHaveText('ヤメ推奨');
   await expect(page.getByTestId('quit-line')).toHaveText('今すぐヤメ');
 
-  // 再読み込みしてもカウントは残る
+  // 再読み込みしても回数は残る
   await page.reload();
-  await expect(page.getByTestId('count-bb')).toHaveText('16');
+  await expect(page.getByTestId('count-bb')).toHaveValue('16');
   await expect(page.getByLabel('1日の負けの上限（枚）')).toHaveValue('1500');
 
   // この台の結果を記録する → 記録画面に機種・G数・回数を引き継ぐ
@@ -104,6 +85,13 @@ test('続行・ヤメ判断：小役カウンターで数えた回数から、�
   await expect(page.getByLabel('機種名')).toHaveValue('SアイムジャグラーEX');
   await expect(page.getByLabel('ゲーム数')).toHaveValue('3000');
   await expect(page.getByLabel('メモ')).toHaveValue('BIG 16・REG 18');
+
+  // 入力をリセット
+  await page.goto('/#/judge');
+  await page.getByRole('button', { name: '入力をリセット' }).click();
+  await page.getByTestId('ask-ok').click();
+  await expect(page.getByTestId('count-bb')).toHaveValue('');
+  await expect(page.getByLabel('現在G数')).toHaveValue('');
 });
 
 test('機種スペックを追加すると、その機種で設定推測できる', async ({ page }) => {
@@ -125,38 +113,29 @@ test('機種スペックを追加すると、その機種で設定推測でき�
   await nav(page, 'ホーム');
 });
 
-test('REG の内訳を数え始めても、それまでの REG は消えない', async ({ page }) => {
+test('REG を内訳に分けても、それまでの REG は消えない', async ({ page }) => {
   await openApp(page, { data: { stores: [A] }, hash: '#/judge' });
   await page.getByLabel('現在G数（データカウンターの総G数）').fill('1000');
-  await page.getByTestId('open-counter').click();
-  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'REGを数える' }).click();
-  await page.getByTestId('to-judge').click();
-  await page.getByText('数える項目（BIG・REGの内訳・ブドウ・チェリー）').click();
+  await page.getByLabel('REGの回数').fill('3');
+  await page.getByText('入力する項目（BIG・REGの内訳・ブドウ・チェリー）').click();
   page.once('dialog', (d) => d.accept());
-  await page.getByText('REG を単独・チェリー重複に分けて数える').click();
-  await expect(page.getByTestId('count-rbSolo')).toHaveText('3');
-  await page.getByTestId('open-counter').click();
-  await page.getByRole('button', { name: 'チェリーREGを数える' }).click();
-  await page.getByTestId('to-judge').click();
-  await page.getByText('REG を単独・チェリー重複に分けて数える').click();
-  await expect(page.getByTestId('count-rb')).toHaveText('4');
+  await page.getByText('REG を単独・チェリー重複に分ける').click();
+  await expect(page.getByTestId('count-rbSolo')).toHaveValue('3');
+  await page.getByLabel('チェリーREGの回数').fill('1');
+  await page.getByText('REG を単独・チェリー重複に分ける').click();
+  await expect(page.getByTestId('count-rb')).toHaveValue('4');
 });
 
-test('チェリーBIG：BIG を単独・チェリー重複に分けて数えられる', async ({ page }) => {
+test('チェリーBIG：BIG を単独・チェリー重複に分けて入れられる', async ({ page }) => {
   await openApp(page, { data: { stores: [A] }, hash: '#/judge' });
   await page.getByLabel('機種', { exact: true }).selectOption('my5');
   await page.getByLabel('現在G数（データカウンターの総G数）').fill('2000');
-  await page.getByTestId('open-counter').click();
-  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'BIGを数える' }).click();
-  await page.getByTestId('to-judge').click();
-  await page.getByText('数える項目（BIG・REGの内訳・ブドウ・チェリー）').click();
+  await page.getByLabel('BIGの回数').fill('4');
+  await page.getByText('入力する項目（BIG・REGの内訳・ブドウ・チェリー）').click();
   page.once('dialog', (d) => d.accept());
-  await page.getByText('BIG を単独・チェリー重複に分けて数える').click();
-  await expect(page.getByTestId('count-bbSolo')).toHaveText('4');
-  await page.getByTestId('open-counter').click();
-  await page.getByRole('button', { name: 'チェリーBIGを数える' }).click();
-  await page.getByTestId('to-judge').click();
-  await expect(page.getByTestId('count-bbCherry')).toHaveText('1');
+  await page.getByText('BIG を単独・チェリー重複に分ける').click();
+  await expect(page.getByTestId('count-bbSolo')).toHaveValue('4');
+  await page.getByLabel('チェリーBIGの回数').fill('1');
   await expect(page.getByTestId('jd-combined')).toHaveText('1/400.0');
   await page.getByRole('button', { name: 'この台の結果を記録する' }).click();
   await expect(page.getByLabel('メモ')).toHaveValue('BIG 5（単独4・チェリー1）・REG 0');

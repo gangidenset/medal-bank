@@ -37,17 +37,6 @@
   ],
   "shortcuts": [
     {
-      "name": "小役カウンター",
-      "short_name": "カウンター",
-      "url": "./#/counter",
-      "icons": [
-        {
-          "src": "icons/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
       "name": "貯メダルを記録",
       "short_name": "記録",
       "url": "./#/record",

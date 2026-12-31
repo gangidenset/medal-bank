@@ -226,10 +226,7 @@ export function homeView(vm) {
         </div>` : ''}
       <a class="btn-record" href="#/record" data-testid="record-button">${icon('record')}今日の記録</a>
       ${can('judge') ? `
-        <div class="sub-row">
-          <a class="btn-sub" href="#/counter" data-testid="counter-button">🎰 小役カウンター</a>
-          <a class="btn-sub" href="#/judge" data-testid="judge-button">📊 続行・ヤメ判断</a>
-        </div>` : ''}
+        <a class="btn-sub" href="#/judge" data-testid="judge-button">📊 続行・ヤメ判断</a>` : ''}
       ${goalCard(goal, { compact: true })}
       <section class="section">
         <div class="section-head"><h2>店舗別の貯メダル資産</h2><a href="#/stores">店舗</a></div>
@@ -380,7 +377,7 @@ export function recordView(vm, draft) {
           <div class="field"><label class="field-label" for="rec-time">終了時刻</label><input id="rec-time" name="time" type="time" value="${v('time')}">
             <button type="button" class="now-btn" data-action="time-now" data-target="rec-time" aria-label="今の時刻を終了に入れる" data-testid="end-now">今の時刻</button></div>
         </div>
-        ${draft.high !== '' && draft.high != null ? `<div class="carry" data-testid="carry-high">実戦カウンターの推定：設定4以上の可能性 <strong>${esc(draft.high)}%</strong><button type="button" class="link-btn" data-action="clear-high">外す</button></div>` : ''}
+        ${draft.high !== '' && draft.high != null ? `<div class="carry" data-testid="carry-high">設定推測：設定4以上の可能性 <strong>${esc(draft.high)}%</strong><button type="button" class="link-btn" data-action="clear-high">外す</button></div>` : ''}
         <div class="field"><label class="field-label" for="rec-ev">期待値（円）</label>
           <input id="rec-ev" name="expectedValue" type="number" step="1" placeholder="例：3000（設定推測やツールで出した値）" value="${v('expectedValue')}"></div>
         <div class="work-preview" id="rec-work" aria-live="polite">${workPreview(vm, draft)}</div>
@@ -636,14 +633,14 @@ export function diagnosisView(vm, st) {
       ${groupTable('稼働時間の長さ別', d.byLength, method, { id: 'diag-length', note: '開始・終了時刻を入れた記録だけで集計します。' })}
       ${groupTable('回したゲーム数別', d.byGames, method, { id: 'diag-games', note: 'ゲーム数を入れた記録だけで集計します。' })}
       ${recordsCard(d.records, method)}
-      ${groupTable('実戦カウンターの推定別', d.byHigh, method, { id: 'diag-high', note: '小役カウンターから「この台の結果を記録する」で記録した台の、設定4以上の可能性ごとの成績です。' })}
+      ${groupTable('設定推測の結果別', d.byHigh, method, { id: 'diag-high', note: '続行・ヤメ判断の「この台の結果を記録する」で記録した台の、設定4以上の可能性ごとの成績です。' })}
       ${vm.data.stores.length > 1 ? groupTable('店舗別', d.byStore, method, { id: 'diag-store' }) : ''}
       ${workCard(vm.work(d.sessions), method, '時給・期待値')}
       <p class="disclaimer">※ 収支は貯メダルの円換算 + 現金です。過去の記録の集計で、今後の結果を保証するものではありません。</p>
     </div>`;
 }
 
-// ---- 実戦カウンター（小役カウンター＋設定推測）・続行/ヤメ判断 ----
+// ---- 設定推測・続行/ヤメ判断 ----
 
 const VERDICTS = {
   go: { icon: '🟢', label: '続行推奨', cls: 'go' },
@@ -651,8 +648,8 @@ const VERDICTS = {
   stop: { icon: '🔴', label: 'ヤメ推奨', cls: 'stop' },
 };
 
-/** カウンターの項目（色つきの大きなボタン）。BIG・REG は「単独・チェリーに分ける」とき 2つに分かれる */
-export function counterItems(js) {
+/** 回数を入れる項目。BIG・REG は「単独・チェリーに分ける」とき 2つに分かれる */
+function countItems(js) {
   const items = js.splitBb
     ? [{ key: 'bbSolo', label: '単独BIG', color: 'big' }, { key: 'bbCherry', label: 'チェリーBIG', color: 'cbig' }]
     : [{ key: 'bb', label: 'BIG', color: 'big' }];
@@ -662,89 +659,35 @@ export function counterItems(js) {
   return items;
 }
 
-/** 横向きに固定中か（全画面で横に固定したとき） */
-const landscapeLocked = () => typeof document !== 'undefined' && Boolean(document.fullscreenElement);
-
 /** 出現率（1/88.2、ブドウなど 1/10 未満は 1/6.02） */
 export const prob = (games, n) => (n > 0 && games > 0 ? `1/${(games / n).toFixed(games / n >= 10 ? 1 : 2)}` : '−');
 
-/** 上に固定する状態表示（合算・REG・設定4以上の可能性）。タップのたびにここだけ書き換える */
-export function counterStats(js, { games = true } = {}) {
+/** 上に固定する状態表示（合算・REG・設定4以上の可能性）。入力のたびにここだけ書き換える */
+export function countStats(js) {
   const g = Number(js.games) || 0;
   const rb = js.splitRb ? (js.rbSolo || 0) + (js.rbCherry || 0) : js.rb || 0;
   const bb = js.splitBb ? (js.bbSolo || 0) + (js.bbCherry || 0) : js.bb || 0;
   const high = js.result?.high;
   return `
-    ${games ? `<div><span>G数</span><strong>${g ? num(g) : '−'}</strong></div>` : ''}
+    <div><span>G数</span><strong>${g ? num(g) : '−'}</strong></div>
     <div><span>合算</span><strong data-testid="jd-combined">${prob(g, bb + rb)}</strong></div>
     <div><span>REG</span><strong>${prob(g, rb)}</strong></div>
     <div class="hi"><span>設定4以上</span><strong data-testid="jd-high-mini">${high == null ? '−' : `${Math.round(high * 100)}%`}</strong></div>`;
 }
 
-/** 色つきの大きなボタン（全画面の小役カウンター） */
-function counterButtons(js, extraClass = '') {
-  const items = counterItems(js);
-  return `
-        <div class="kachi-grid${items.length % 2 ? ' odd' : ''} ${extraClass}" style="--cols:${items.length}">
-          ${items.map((it) => `
-            <button type="button" class="kachi-btn k-${it.color}" data-action="count" data-key="${it.key}" aria-label="${it.label}を${js.minusMode ? '1回減らす' : '数える'}">
-              <span class="k-label">${it.label}</span>
-              <strong class="k-num" data-testid="count-${it.key}">${js[it.key] || 0}</strong>
-              <span class="k-prob" data-prob="${it.key}">${prob(Number(js.games) || 0, js[it.key] || 0)}</span>
-            </button>`).join('')}
-        </div>`;
-}
-
-/** 判断画面の回数の一覧（見るだけ。数えるのは全画面の小役カウンターで） */
-function counterSummary(js) {
+/** BIG・REG・小役の回数の入力欄（データカウンターや小役カウンターアプリの数字を入れる） */
+function countInputs(js) {
   const games = Number(js.games) || 0;
-  const items = counterItems(js);
-  const cols = items.length === 4 ? 4 : Math.min(items.length, 3);
+  const items = countItems(js);
   return `
-        <div class="k-sum" style="--cols:${cols}">
+        <div class="k-sum" style="--cols:${items.length === 4 ? 2 : Math.min(items.length, 3)}">
           ${items.map((it) => `
-            <div class="k-sum-item k-${it.color}">
+            <label class="k-sum-item k-${it.color}">
               <span class="k-label">${it.label}</span>
-              <strong class="k-num" data-testid="count-${it.key}">${js[it.key] || 0}</strong>
+              <input class="k-num" name="${it.key}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${js[it.key] || ''}" aria-label="${it.label}の回数" data-testid="count-${it.key}">
               <span class="k-prob" data-prob="${it.key}">${prob(games, js[it.key] || 0)}</span>
-            </div>`).join('')}
+            </label>`).join('')}
         </div>`;
-}
-
-function counterTools(js) {
-  return `
-        <div class="kachi-tools">
-          <button type="button" class="k-tool${js.minusMode ? ' on' : ''}" data-action="minus-mode" aria-pressed="${Boolean(js.minusMode)}">−モード</button>
-          <button type="button" class="k-tool" data-action="count-undo" ${js.history?.length ? '' : 'disabled'}>1つ戻す</button>
-          <button type="button" class="k-tool" data-action="count-reset">リセット</button>
-          <button type="button" class="k-tool" data-action="landscape" data-testid="landscape">${landscapeLocked() ? '縦に戻す' : '横向き'}</button>
-        </div>`;
-}
-
-/**
- * 全画面の小役カウンター（#/counter）。スクロールせず、数えるためのものだけを画面いっぱいに出す。
- * 判定・条件の設定は「判定」（#/judge）で行う。数えた回数は同じものを使う。
- */
-export function counterScreen(vm, js, { machines }) {
-  const machine = machines.find((m) => m.id === js.machineId);
-  return `
-    <form class="cscreen${js.minusMode ? ' minus' : ''}" id="judge-form" novalidate autocomplete="off" data-testid="counter-screen">
-      <div class="cs-head">
-        <a class="cs-btn" href="#/home" aria-label="閉じる">✕</a>
-        <select name="machineId" class="cs-machine" aria-label="機種">
-          ${machines.map((m) => `<option value="${esc(m.id)}"${js.machineId === m.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}
-          <option value=""${!machine ? ' selected' : ''}>その他の機種</option>
-        </select>
-        ${helpButton('cs-btn')}
-        <a class="cs-btn wide" href="#/judge" data-testid="to-judge">判定</a>
-      </div>
-      <div class="cs-bar">
-        <label class="cs-games"><span>G数</span><input name="games" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${esc(js.games ?? '')}" aria-label="現在G数"></label>
-        <div class="kachi-status cs-status" id="jd-stats" data-nogames="1" aria-live="polite">${counterStats(js, { games: false })}</div>
-      </div>
-      ${counterButtons(js, 'cs-grid')}
-      ${counterTools(js)}
-    </form>`;
 }
 
 export function judgeView(vm, js, { machines, priors }) {
@@ -774,19 +717,19 @@ export function judgeView(vm, js, { machines, priors }) {
       <div class="field"><label class="field-label" for="jd-games">現在G数（データカウンターの総G数）</label>
         <div class="unit-input"><input id="jd-games" name="games" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${v('games')}"><span>G</span></div></div>
 
-      <div class="kachi kachi-summary" data-testid="counter">
-        <div class="kachi-status" id="jd-stats" aria-live="polite">${counterStats(js)}</div>
-        ${counterSummary(js)}
-        <a class="btn-primary k-open" href="#/counter" data-testid="open-counter">⛶ 小役カウンターで数える</a>
+      <div class="kachi" data-testid="counts">
+        <div class="kachi-status" id="jd-stats" aria-live="polite">${countStats(js)}</div>
+        ${countInputs(js)}
       </div>
+      <button class="btn" type="button" data-action="count-reset">入力をリセット</button>
       <details class="more counter-opts"${js.optsOpen ? ' open' : ''}>
-        <summary>数える項目（BIG・REGの内訳・ブドウ・チェリー）</summary>
-        <label class="switch"><input type="checkbox" name="splitBb" ${js.splitBb ? 'checked' : ''}><span>BIG を単独・チェリー重複に分けて数える</span></label>
-        <label class="switch"><input type="checkbox" name="splitRb" ${js.splitRb ? 'checked' : ''}><span>REG を単独・チェリー重複に分けて数える</span></label>
-        <label class="switch"><input type="checkbox" name="countSmall" ${js.countSmall ? 'checked' : ''}><span>ブドウ・チェリーも数える</span></label>
-        <p class="hint">ブドウは、数えた回数が 1/10 より多いときだけ設定推測に使います（数え忘れの 0回で推測が狂わないように）。</p>
+        <summary>入力する項目（BIG・REGの内訳・ブドウ・チェリー）</summary>
+        <label class="switch"><input type="checkbox" name="splitBb" ${js.splitBb ? 'checked' : ''}><span>BIG を単独・チェリー重複に分ける</span></label>
+        <label class="switch"><input type="checkbox" name="splitRb" ${js.splitRb ? 'checked' : ''}><span>REG を単独・チェリー重複に分ける</span></label>
+        <label class="switch"><input type="checkbox" name="countSmall" ${js.countSmall ? 'checked' : ''}><span>ブドウ・チェリーも入れる</span></label>
+        <p class="hint">ブドウは、回数が 1/10 より多いときだけ設定推測に使います（入れ忘れの 0回で推測が狂わないように）。</p>
       </details>
-      ${machine && missing.length ? `<p class="hint">この機種は ${missing.join('・')} の確率がないため、推測には使っていません（数えた回数は記録できます）。「スペック」から入力できます。</p>` : ''}
+      ${machine && missing.length ? `<p class="hint">この機種は ${missing.join('・')} の確率がないため、推測には使っていません（回数は記録できます）。「スペック」から入力できます。</p>` : ''}
 
       <div id="judge-result" aria-live="polite">${judgeResult(vm, js)}</div>
 
@@ -813,7 +756,7 @@ export function judgeView(vm, js, { machines, priors }) {
 
 export function judgeResult(vm, js) {
   const r = js.result;
-  if (!r) return '<div class="card"><p class="muted">G数を入れて、BIG・REG をタップして数えると、設定の可能性と続行・ヤメの判定が出ます。</p></div>';
+  if (!r) return '<div class="card"><p class="muted">G数と BIG・REG の回数を入れると、設定の可能性と続行・ヤメの判定が出ます。</p></div>';
   const vd = VERDICTS[r.verdict];
   const quit = r.quitBy === 'now'
     ? '<strong>今すぐヤメ</strong>'
@@ -839,7 +782,7 @@ export function judgeResult(vm, js) {
         ${r.evPerGame != null ? `<div><dt>推定機械割</dt><dd>${r.rate.toFixed(1)}%（1G ${signed(Math.round(r.evPerGame * 10) / 10)}円）</dd></div>` : ''}
       </dl>
     </div>
-    <p class="disclaimer">※ スペックと数えた回数からの推定で、結果を保証するものではありません。1時間に約750G・ボーナスなしで1Gあたり約1.5枚として計算しています。</p>
+    <p class="disclaimer">※ スペックと入力した回数からの推定で、結果を保証するものではありません。1時間に約750G・ボーナスなしで1Gあたり約1.5枚として計算しています。</p>
     <button class="btn" type="button" data-action="judge-record">この台の結果を記録する</button>`;
 }
 
